@@ -1,0 +1,62 @@
+# epo – extremt snabb bildsorterare
+
+Gå igenom stora bildmappar med ett tangenttryck per bild. Bilderna flyttas till
+undermapparna `save/` och `delete/` (plus valfria kategorimappar 1–9) i
+arbetsmappen. Appen är skriven i Rust (egui) och fungerar på Windows, Linux och macOS.
+
+Appen raderar aldrig något på riktigt: `delete/` är en vanlig mapp som du tömmer själv.
+
+## Kom igång
+
+```sh
+cargo run --release -- /sökväg/till/bilder     # eller starta utan argument och välj mapp
+```
+
+Testbilder och prestandamätning:
+
+```sh
+cargo run --release -- --gen-test-images /tmp/testbilder 500
+cargo run --release -- --bench /tmp/testbilder
+```
+
+## Tangenter
+
+| Tangent | Funktion |
+|---|---|
+| `→` / `S` | Spara (flytta till `save/`) |
+| `←` / `D` | Radera (flytta till `delete/`) |
+| `1`–`9` | Flytta till kategorimapp (⚙ Inställningar) |
+| `↑` / `↓` | Bläddra utan att sortera (`PgUp`/`PgDn`, `Home`/`End`) |
+| `Ctrl+Z` / `Backsteg` | Ångra, i flera steg och även efter omstart |
+| Scroll, `+`/`-`, dra | Zooma och panorera (full upplösning laddas vid behov) |
+| `Z` / dubbelklick | 100 % ↔ anpassad · `0`/`Esc` anpassa |
+| `C` | Jämför aktuell bild med senast sparade: klick/`←` `→` väljer, `B` sparar båda |
+| `G` | Rutnät: klick, Shift/Ctrl-klick, `Space`, `Ctrl+A`, sedan `S`/`D`/`1–9` |
+| `I` / `T` | Visa/dölj EXIF-info / hörnminiatyrer |
+| `F11` / `F12` / `H` | Helskärm / prestanda-overlay / hjälp |
+
+## Hastighet
+
+* JPEG avkodas direkt i skärmstorlek: IDCT-skalning 1/2–1/8 (`jpeg-decoder`) och
+  sedan exakt SIMD-skalning (`fast_image_resize`). Full upplösning avkodas först
+  när du zoomar in.
+* En trådpool förladdar 8 bilder framåt och 2 bakåt (ställbart). Prioriteten följer
+  bläddringsriktningen, och inaktuella jobb kastas när du hoppar.
+* Pixlarna konverteras i arbetstrådarna. GUI-tråden laddar bara upp färdiga
+  texturer, med en tidsbudget per bildruta.
+* Rutnätet använder EXIF:s inbäddade miniatyr när den har rätt proportioner.
+
+## Molnmappar (Dropbox, Google Drive, iCloud)
+
+Peka ut den lokalt synkade mappen. Att flytta filer till `save/` och `delete/` är
+bara en rename, som molnklienten synkar som en flytt. Online-only-filer känns igen
+(på Windows via filattribut, på macOS via `SF_DATALESS`) och hämtas i bakgrunden
+40 bilder före dig. Knappen **Ladda ner alla nu** hämtar hela mappen. Vill du att
+mappen alltid ska finnas lokalt markerar du den som "Tillgänglig offline" i
+molnklienten.
+
+## Data
+
+Inställningar och sessioner (ångra-logg och position) sparas i OS:ets konfig- och
+datakatalog (`~/.config/epo_rust`, `~/.local/share/epo_rust` på Linux). Inget
+skrivs till bildmappen utom undermapparna.

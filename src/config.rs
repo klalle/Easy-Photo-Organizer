@@ -1,0 +1,115 @@
+//! Inställningar och per-mapp-session i OS:ets konfig-/datakatalog.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use directories::ProjectDirs;
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct Config {
+    /// Mappnamn för tangenterna 1–9 (tom sträng = oanvänd).
+    pub categories: [String; 9],
+    /// Antal bilder som förladdas framåt / bakåt.
+    pub prefetch_ahead: usize,
+    pub prefetch_behind: usize,
+    /// Hörnminiatyrernas storlek som andel av fönstrets bredd.
+    pub corner_size: f32,
+    pub show_info: bool,
+    pub show_corners: bool,
+    pub last_folder: Option<PathBuf>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            categories: Default::default(),
+            prefetch_ahead: 8,
+            prefetch_behind: 2,
+            corner_size: 0.22,
+            show_info: true,
+            show_corners: true,
+            last_folder: None,
+        }
+    }
+}
+
+fn dirs() -> Option<ProjectDirs> {
+    ProjectDirs::from("se", "epo", "epo_rust")
+}
+
+fn config_path() -> Option<PathBuf> {
+    Some(dirs()?.config_dir().join("config.json"))
+}
+
+impl Config {
+    pub fn load() -> Config {
+        config_path()
+            .and_then(|p| fs::read_to_string(p).ok())
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        if let Some(p) = config_path() {
+            write_atomic(&p, &serde_json::to_string_pretty(self).unwrap());
+        }
+    }
+
+    pub fn category(&self, i: usize) -> Option<&str> {
+        let n = self.categories.get(i)?.trim();
+        (!n.is_empty() && is_safe_dir_name(n)).then_some(n)
+    }
+}
+
+/// Kategorinamn får inte peka ut ur arbetsmappen.
+pub fn is_safe_dir_name(n: &str) -> bool {
+    !n.contains(['/', '\\', ':']) && n != "." && n != ".."
+}
+
+/// Sessionsfiler för en arbetsmapp: (ångra-logg, position).
+pub fn session_paths(root: &Path) -> Option<(PathBuf, PathBuf)> {
+    let d = dirs()?.data_dir().join("sessions");
+    let h = fnv1a(root.to_string_lossy().as_bytes());
+    Some((
+        d.join(format!("{h:016x}.log")),
+        d.join(format!("{h:016x}.json")),
+    ))
+}
+
+#[derive(Serialize, Deserialize, Default)]
+pub struct Session {
+    pub root: PathBuf,
+    pub last_name: Option<String>,
+}
+
+impl Session {
+    pub fn load(path: &Path) -> Session {
+        fs::read_to_string(path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) {
+        write_atomic(path, &serde_json::to_string(self).unwrap());
+    }
+}
+
+fn write_atomic(path: &Path, s: &str) {
+    if let Some(p) = path.parent() {
+        let _ = fs::create_dir_all(p);
+    }
+    let tmp = path.with_extension("tmp");
+    if fs::write(&tmp, s).is_ok() {
+        let _ = fs::rename(&tmp, path);
+    }
+}
+
+/// Stabil hash (std:s hash kan ändras mellan Rust-versioner).
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ *b as u64).wrapping_mul(0x100_0000_01b3)
+    })
+}

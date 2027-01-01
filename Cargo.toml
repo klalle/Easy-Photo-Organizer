@@ -1,0 +1,31 @@
+[package]
+name = "epo_rust"
+version = "0.1.0"
+edition = "2024"
+description = "Extremt snabb bildsorterare: save / delete / kategorier"
+license = "MIT"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "clipboard"] }
+egui = { version = "0.38", features = ["monochrome_emoji_fonts"] }  # ikoner (📂 ⚙ ☁ …)
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp", "tiff"] }
+jpeg-decoder = { version = "0.3", default-features = false }
+fast_image_resize = { version = "6", features = ["image"] }
+kamadak-exif = "0.6"
+rfd = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+directories = "6"
+crossbeam-channel = "0.5"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+
+# Avkodning måste vara snabb även i debug-läge
+[profile.dev.package."*"]
+opt-level = 3
