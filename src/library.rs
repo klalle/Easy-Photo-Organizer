@@ -67,6 +67,12 @@ pub trait Source: Send + Sync {
     fn move_into(&self, from: &Path, dest_dir: &Path) -> io::Result<PathBuf>;
     /// Flytta tillbaka en fil till exakt sökväg (används av ångra).
     fn move_to(&self, from: &Path, to: &Path) -> io::Result<()>;
+    /// Kopiera `from` in i `dest_dir` (skapas vid behov) med samma filnamn.
+    /// Finns filen redan där blir det `AlreadyExists`: samma namn i arbetsmappen
+    /// betyder samma bild, så den ska inte kopieras en gång till.
+    fn copy_into(&self, from: &Path, dest_dir: &Path) -> io::Result<PathBuf>;
+    /// Ta bort en kopia (används av ångra).
+    fn remove_copy(&self, path: &Path) -> io::Result<()>;
 }
 
 pub struct LocalSource;
@@ -115,6 +121,42 @@ impl Source for LocalSource {
             fs::create_dir_all(parent)?;
         }
         rename_with_retry(from, to)
+    }
+
+    fn copy_into(&self, from: &Path, dest_dir: &Path) -> io::Result<PathBuf> {
+        fs::create_dir_all(dest_dir)?;
+        let name = from
+            .file_name()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "saknar filnamn"))?;
+        let dest = dest_dir.join(name);
+        if dest.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("{} finns redan", dest.display()),
+            ));
+        }
+        // Kopiera till en tillfällig fil och byt namn, så att ett avbrott aldrig
+        // lämnar en halv bild med rätt namn (som sedan skulle räknas som kopierad).
+        let tmp = dest_dir.join(format!(".{}.epo-tmp", name.to_string_lossy()));
+        if let Err(e) = fs::copy(from, &tmp) {
+            let _ = fs::remove_file(&tmp);
+            return Err(e);
+        }
+        // Behåll ändringstiden, så att albummappen sorteras som originalen.
+        if let Ok(m) = fs::metadata(from).and_then(|m| m.modified())
+            && let Ok(f) = fs::File::options().write(true).open(&tmp)
+        {
+            let _ = f.set_modified(m);
+        }
+        if let Err(e) = rename_with_retry(&tmp, &dest) {
+            let _ = fs::remove_file(&tmp);
+            return Err(e);
+        }
+        Ok(dest)
+    }
+
+    fn remove_copy(&self, path: &Path) -> io::Result<()> {
+        fs::remove_file(path)
     }
 }
 
@@ -255,6 +297,40 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_into_keeps_original_and_refuses_duplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let src = root.join("a.jpg");
+        fs::write(&src, b"bild").unwrap();
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_500_000_000);
+        fs::File::options()
+            .write(true)
+            .open(&src)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+
+        let album = root.join("album");
+        let dest = LocalSource.copy_into(&src, &album).unwrap();
+        assert_eq!(dest, album.join("a.jpg"));
+        assert!(src.exists(), "originalet ska ligga kvar");
+        assert_eq!(fs::read(&dest).unwrap(), b"bild");
+        assert_eq!(fs::metadata(&dest).unwrap().modified().unwrap(), old);
+
+        let err = LocalSource.copy_into(&src, &album).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        // Inga tillfälliga filer blir kvar.
+        let names: Vec<_> = fs::read_dir(&album)
+            .unwrap()
+            .map(|d| d.unwrap().file_name())
+            .collect();
+        assert_eq!(names, vec![std::ffi::OsString::from("a.jpg")]);
+
+        LocalSource.remove_copy(&dest).unwrap();
+        assert!(!dest.exists() && src.exists());
+    }
 
     #[test]
     fn natural_order() {

@@ -15,11 +15,14 @@ pub struct Move {
     pub to: PathBuf,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Action {
     pub moves: Vec<Move>,
     /// Hur många bilder åtgärden sorterade ur arbetsmappen (för statistiken).
     pub sorted: u32,
+    /// Kopior som åtgärden skapade (albumläget). Ångra tar bort dem.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copies: Vec<PathBuf>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -101,6 +104,18 @@ impl History {
         }
     }
 
+    /// Senaste kopian i `dir` som fortfarande finns kvar.
+    pub fn last_copy_into(&self, root: &Path, dir: &Path) -> Option<PathBuf> {
+        let rel = dir.strip_prefix(root).ok()?;
+        self.actions
+            .iter()
+            .rev()
+            .flat_map(|a| a.copies.iter().rev())
+            .filter(|c| c.parent() == Some(rel))
+            .map(|c| root.join(c))
+            .find(|p| p.exists())
+    }
+
     /// Senaste fil som flyttades in i `dir` och som fortfarande ligger kvar där.
     pub fn last_into(&self, root: &Path, dir: &Path) -> Option<PathBuf> {
         let rel = dir.strip_prefix(root).ok()?;
@@ -125,7 +140,40 @@ mod tests {
                 to: b.into(),
             }],
             sorted: 1,
+            ..Default::default()
         }
+    }
+
+    #[test]
+    fn copies_roundtrip_and_old_logs_still_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("s.log");
+        // En rad från en äldre version, utan "copies".
+        fs::write(
+            &log,
+            "{\"op\":\"do\",\"action\":{\"moves\":[{\"from\":\"a.jpg\",\"to\":\"save/a.jpg\"}],\"sorted\":1}}\n",
+        )
+        .unwrap();
+        let copy = Action {
+            copies: vec!["album/b.jpg".into()],
+            ..Default::default()
+        };
+        {
+            let mut h = History::load(log.clone());
+            assert_eq!(h.actions, vec![mv("a.jpg", "save/a.jpg")]);
+            h.push(copy.clone());
+        }
+        let h = History::load(log);
+        assert_eq!(h.actions, vec![mv("a.jpg", "save/a.jpg"), copy]);
+
+        let root = dir.path();
+        fs::create_dir(root.join("album")).unwrap();
+        assert_eq!(h.last_copy_into(root, &root.join("album")), None);
+        fs::write(root.join("album/b.jpg"), b"").unwrap();
+        assert_eq!(
+            h.last_copy_into(root, &root.join("album")),
+            Some(root.join("album/b.jpg"))
+        );
     }
 
     #[test]

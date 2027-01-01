@@ -14,13 +14,15 @@ fn human_size(b: u64) -> String {
 
 pub fn show(app: &EpoApp, painter: &egui::Painter, area: Rect) {
     let Some(e) = app.current() else { return };
-    let mut rows: Vec<(&str, String)> = vec![
-        ("Save", app.save_count.to_string()),
-        ("Delete", app.delete_count.to_string()),
-        ("", String::new()),
-        (tr!("Fil", "File"), e.name.clone()),
-        (tr!("Storlek", "Size"), human_size(e.size)),
-    ];
+    let mut rows: Vec<(&str, String)> = Vec::new();
+    // I albumläget står albumens antal i listan till vänster i stället.
+    if !app.album.enabled {
+        rows.push(("Save", app.save_count.to_string()));
+        rows.push(("Delete", app.delete_count.to_string()));
+        rows.push(("", String::new()));
+    }
+    rows.push((tr!("Fil", "File"), e.name.clone()));
+    rows.push((tr!("Storlek", "Size"), human_size(e.size)));
     if let Some([w, h]) = app.orig_size(&e.path) {
         rows.push((
             tr!("Upplösning", "Resolution"),

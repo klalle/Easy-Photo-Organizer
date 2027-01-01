@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Color32, TextureHandle, TextureOptions, Vec2};
 
 use crate::cloud::Hydrator;
-use crate::config::{self, Config, Session};
+use crate::config::{self, ALBUM_SLOTS, AlbumState, Config, Session};
 use crate::library::{Entry, Library};
 use crate::loader::{Job, Key, Kind, Loader, fit};
 use crate::meta::ExifInfo;
@@ -130,6 +130,20 @@ pub struct EpoApp {
     pub hydrator: Option<Hydrator>,
     pub cloud_banner: bool,
 
+    /// Albumläget: ➡ kopierar till det aktiva albumet i stället för att sortera.
+    pub album: AlbumState,
+    /// Filnamnen i varje albummapp just nu.
+    pub album_members: [HashSet<String>; ALBUM_SLOTS],
+    /// Namnet ett album hade när man började redigera det (för att byta namn på mappen).
+    pub album_rename_from: Option<(usize, String)>,
+    /// Senast kopierade bild i det aktiva albumet (visas nere till höger).
+    pub last_copied: Option<PathBuf>,
+    /// Albumfönstret är öppet; `Some(i)` = lägg markören i namnfältet för plats i.
+    pub show_albums: bool,
+    pub album_focus: Option<usize>,
+    /// Albumfönstret öppnades av en siffra för en tom plats: stäng det när platsen fått namn.
+    pub album_auto_close: bool,
+
     pub toast: Option<Toast>,
     pub path_input: String,
     pub show_help: bool,
@@ -177,6 +191,13 @@ impl EpoApp {
             delete_count: 0,
             hydrator: None,
             cloud_banner: false,
+            album: AlbumState::default(),
+            album_members: Default::default(),
+            album_rename_from: None,
+            last_copied: None,
+            show_albums: false,
+            album_focus: None,
+            album_auto_close: false,
             toast: None,
             path_input: String::new(),
             show_help: false,
@@ -227,6 +248,8 @@ impl EpoApp {
             None => (History::default(), Session::default()),
         };
         self.history = history;
+        self.album = session.album;
+        self.album.active = self.album.active.min(ALBUM_SLOTS - 1);
         if let Some(name) = session.last_name {
             // Fortsätt där du slutade (eller på bilden som kommer efter den).
             self.cursor = lib
@@ -241,6 +264,7 @@ impl EpoApp {
                 .map(|c| lib.root.join(c)),
         );
         self.stats = Stats::new(lib.count_sorted(&dirs));
+        self.album_members = album_members(&lib.root, &self.album);
         self.save_count = lib.count_sorted(&[lib.save_dir()]) as i64;
         self.delete_count = lib.count_sorted(&[lib.delete_dir()]) as i64;
 
@@ -263,10 +287,17 @@ impl EpoApp {
         self.lib = Some(lib);
         self.set_cursor(self.cursor);
         self.refresh_last();
-        self.notify(tr!(
-            format!("{n} bilder att sortera"),
-            format!("{n} images to sort")
-        ));
+        if self.album.enabled {
+            self.notify(tr!(
+                format!("Albumläge: {n} bilder att gå igenom"),
+                format!("Album mode: {n} images to go through")
+            ));
+        } else {
+            self.notify(tr!(
+                format!("{n} bilder att sortera"),
+                format!("{n} images to sort")
+            ));
+        }
     }
 
     fn save_session(&mut self) {
@@ -276,6 +307,7 @@ impl EpoApp {
         let s = Session {
             root: lib.root.clone(),
             last_name: lib.files.get(self.cursor).map(|e| e.name.clone()),
+            album: self.album.clone(),
         };
         s.save(path);
         self.session_dirty = false;
@@ -331,6 +363,9 @@ impl EpoApp {
 
     pub fn dest_name(&self, dest: Dest) -> String {
         match dest {
+            Dest::Save if self.album.enabled => {
+                self.album.name(self.album.active).unwrap_or("?").into()
+            }
             Dest::Save => "save".into(),
             Dest::Delete => "delete".into(),
             Dest::Category(i) => self.cfg.category(i).unwrap_or("?").to_string(),
@@ -372,6 +407,10 @@ impl EpoApp {
         };
         self.last_saved = self.history.last_into(&lib.root, &lib.save_dir());
         self.last_deleted = self.history.last_into(&lib.root, &lib.delete_dir());
+        self.last_copied = self
+            .album
+            .name(self.album.active)
+            .and_then(|n| self.history.last_copy_into(&lib.root, &lib.root.join(n)));
     }
 
     pub fn set_cursor(&mut self, idx: usize) {
@@ -404,6 +443,15 @@ impl EpoApp {
             return;
         };
         self.direction = 1;
+        if self.album.enabled {
+            // Bilden ligger kvar i listan, så vi går själva vidare till nästa.
+            if dest == Dest::Save && self.copy_paths(vec![p]) > 0 && self.cfg.album_advance {
+                self.navigate(1);
+            } else if dest != Dest::Save {
+                self.album_delete_hint();
+            }
+            return;
+        }
         if self.sort_paths(vec![p], dest) > 0 {
             self.set_cursor(self.cursor);
             self.view = View::default();
@@ -411,7 +459,15 @@ impl EpoApp {
     }
 
     /// Flytta filerna till `dest` som en enda ångringsbar åtgärd. Returnerar antal flyttade.
+    /// I albumläget kopieras de i stället till det aktiva albumet.
     pub fn sort_paths(&mut self, paths: Vec<PathBuf>, dest: Dest) -> usize {
+        if self.album.enabled {
+            if dest == Dest::Save {
+                return self.copy_paths(paths);
+            }
+            self.album_delete_hint();
+            return 0;
+        }
         let Some(dir) = self.dest_dir(dest) else {
             self.notify_err(tr!(
                 "Ingen mapp är kopplad till den tangenten, se ⚙ Inställningar",
@@ -456,11 +512,177 @@ impl EpoApp {
         self.history.push(Action {
             moves,
             sorted: n as u32,
+            ..Default::default()
         });
         self.stats.record(n as i64);
         self.refresh_last();
         self.session_dirty = true;
         n
+    }
+
+    // ------------------------------------------------------------------
+    // Albumläget
+
+    pub fn album_dir(&self, i: usize) -> Option<PathBuf> {
+        Some(self.lib.as_ref()?.root.join(self.album.name(i)?))
+    }
+
+    /// Finns bilden redan i album `i`?
+    pub fn in_album(&self, name: &str, i: usize) -> bool {
+        self.album_members[i].contains(name)
+    }
+
+    pub fn album_count(&self, i: usize) -> usize {
+        self.album_members[i].len()
+    }
+
+    fn album_slot_of(&self, rel_dir: &Path) -> Option<usize> {
+        (0..ALBUM_SLOTS).find(|&i| self.album.name(i).is_some_and(|n| Path::new(n) == rel_dir))
+    }
+
+    pub fn recount_albums(&mut self) {
+        let Some(lib) = &self.lib else { return };
+        self.album_members = album_members(&lib.root, &self.album);
+        self.refresh_last();
+    }
+
+    /// Ett album har fått nytt namn. Fanns den gamla mappen, och den nya inte,
+    /// byter vi namn på mappen också så att redan kopierade bilder följer med.
+    pub fn rename_album(&mut self, i: usize, old: &str) {
+        let (Some(lib), Some(new)) = (&self.lib, self.album.name(i)) else {
+            self.recount_albums();
+            return;
+        };
+        let old = old.trim();
+        if !old.is_empty() && old != new && config::is_safe_dir_name(old) {
+            let (from, to) = (lib.root.join(old), lib.root.join(new));
+            if from.is_dir() && !to.exists() {
+                if let Err(e) = std::fs::rename(&from, &to) {
+                    self.notify_err(tr!(
+                        format!("Kunde inte byta namn på {old}/: {e}"),
+                        format!("Could not rename {old}/: {e}")
+                    ));
+                } else {
+                    self.notify(tr!(
+                        format!("{old}/ heter nu {new}/"),
+                        format!("{old}/ is now {new}/")
+                    ));
+                }
+            }
+        }
+        self.session_dirty = true;
+        self.recount_albums();
+    }
+
+    pub fn set_album_mode(&mut self, on: bool) {
+        if self.album.enabled == on {
+            return;
+        }
+        self.album.enabled = on;
+        self.session_dirty = true;
+        if on {
+            if self.mode == Mode::Compare {
+                self.mode = Mode::Single;
+            }
+            self.recount_albums();
+            let name = self.dest_name(Dest::Save);
+            self.notify(tr!(
+                format!("Albumläge: ➡ kopierar till {name}/, 0–9 byter album"),
+                format!("Album mode: ➡ copies to {name}/, 0–9 switches album")
+            ));
+        } else {
+            self.notify(tr!(
+                "Sorteringsläge: ➡ save, ⬅ delete",
+                "Sorting mode: ➡ save, ⬅ delete"
+            ));
+        }
+    }
+
+    /// Tangent 0–9 i albumläget: välj album (eller namnge en tom plats).
+    pub fn select_album(&mut self, i: usize) {
+        if i >= ALBUM_SLOTS {
+            return;
+        }
+        if self.album.name(i).is_none() {
+            self.album_auto_close = !self.show_albums;
+            self.show_albums = true;
+            self.album_focus = Some(i);
+            return;
+        }
+        self.album.active = i;
+        self.session_dirty = true;
+        self.refresh_last();
+        let name = self.dest_name(Dest::Save);
+        self.notify(tr!(
+            format!("➡ kopierar till {name}/"),
+            format!("➡ copies to {name}/")
+        ));
+    }
+
+    fn album_delete_hint(&mut self) {
+        self.notify(tr!(
+            "Albumläge: ⬅ gör ingenting. Bläddra med ⬆ ⬇, ➡ kopierar.",
+            "Album mode: ⬅ does nothing. Browse with ⬆ ⬇, ➡ copies."
+        ));
+    }
+
+    /// Kopiera filerna till det aktiva albumet som en enda ångringsbar åtgärd.
+    /// Returnerar antal bilder som nu finns i albumet tack vare åtgärden, plus de
+    /// som redan fanns där (så att "gå vidare" fungerar även för redan kopierade).
+    pub fn copy_paths(&mut self, paths: Vec<PathBuf>) -> usize {
+        let slot = self.album.active;
+        let Some(dir) = self.album_dir(slot) else {
+            self.show_albums = true;
+            self.album_focus = Some(slot);
+            self.notify_err(tr!(
+                "Ge albumet ett namn först",
+                "Give the album a name first"
+            ));
+            return 0;
+        };
+        let source = self.lib.as_ref().unwrap().source.clone();
+        let mut copies = Vec::new();
+        let mut existing = 0;
+        let mut errors = Vec::new();
+        for p in &paths {
+            match source.copy_into(p, &dir) {
+                Ok(new) => {
+                    if let Some(n) = new.file_name() {
+                        self.album_members[slot].insert(n.to_string_lossy().into_owned());
+                    }
+                    copies.push(self.rel(&new));
+                    self.last_copied = Some(new);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => existing += 1,
+                Err(e) => errors.push(format!("{}: {e}", p.display())),
+            }
+        }
+        let name = self.dest_name(Dest::Save);
+        let n = copies.len();
+        if let Some(e) = errors.first() {
+            self.notify_err(tr!(
+                format!("Kunde inte kopiera {e}"),
+                format!("Could not copy {e}")
+            ));
+        } else if existing > 0 && n == 0 {
+            self.notify(tr!(
+                format!("Finns redan i {name}/"),
+                format!("Already in {name}/")
+            ));
+        } else if existing > 0 {
+            self.notify(tr!(
+                format!("{n} kopierade till {name}/, {existing} fanns redan"),
+                format!("{n} copied to {name}/, {existing} were already there")
+            ));
+        }
+        if n > 0 {
+            self.history.push(Action {
+                copies,
+                ..Default::default()
+            });
+            self.session_dirty = true;
+        }
+        n + existing
     }
 
     pub fn compare_pick(&mut self, pick: Pick) {
@@ -522,7 +744,11 @@ impl EpoApp {
                     )),
                 }
                 self.count_moves(&moves, 1);
-                self.history.push(Action { moves, sorted: 1 });
+                self.history.push(Action {
+                    moves,
+                    sorted: 1,
+                    ..Default::default()
+                });
                 self.stats.record(1);
                 self.refresh_last();
                 self.session_dirty = true;
@@ -566,6 +792,26 @@ impl EpoApp {
                     }
                 }
                 Err(e) => failed = Some(format!("{}: {e}", to.display())),
+            }
+        }
+        // Kopior (albumläget): ta bort dem och visa originalet igen.
+        for c in action.copies.iter().rev() {
+            let path = root.join(c);
+            match source.remove_copy(&path) {
+                Ok(()) => {
+                    if let (Some(slot), Some(n)) = (
+                        c.parent().and_then(|d| self.album_slot_of(d)),
+                        c.file_name(),
+                    ) {
+                        self.album_members[slot].remove(n.to_string_lossy().as_ref());
+                    }
+                    let orig = c.file_name().map(|n| root.join(n));
+                    if let Some(i) = orig.and_then(|o| self.lib.as_ref().unwrap().index_of(&o)) {
+                        restored = Some(i);
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => failed = Some(format!("{}: {e}", path.display())),
             }
         }
         self.stats.record(-(action.sorted as i64));
@@ -772,10 +1018,14 @@ impl EpoApp {
             self.cursor
         };
         let order = self.prefetch_order(center);
-        let corners: Vec<PathBuf> = [self.last_saved.clone(), self.last_deleted.clone()]
-            .into_iter()
-            .flatten()
-            .collect();
+        let corners: Vec<PathBuf> = if self.album.enabled {
+            vec![self.last_copied.clone()]
+        } else {
+            vec![self.last_saved.clone(), self.last_deleted.clone()]
+        }
+        .into_iter()
+        .flatten()
+        .collect();
 
         if self.mode == Mode::Grid {
             let vis = self.grid.visible.clone();
@@ -858,6 +1108,25 @@ impl EpoApp {
     }
 }
 
+/// Bildfilerna i varje album (undermapp i arbetsmappen).
+fn album_members(root: &Path, album: &AlbumState) -> [HashSet<String>; ALBUM_SLOTS] {
+    std::array::from_fn(|i| {
+        let Some(n) = album.name(i) else {
+            return HashSet::new();
+        };
+        std::fs::read_dir(root.join(n))
+            .map(|rd| {
+                rd.filter_map(Result::ok)
+                    .filter(|d| crate::library::is_image(&d.path()))
+                    .map(|d| d.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
 pub const GREEN: Color32 = Color32::from_rgb(80, 200, 120);
 pub const RED: Color32 = Color32::from_rgb(230, 80, 80);
 pub const BLUE: Color32 = Color32::from_rgb(80, 150, 255);
+/// Albumläget.
+pub const GOLD: Color32 = Color32::from_rgb(240, 180, 60);

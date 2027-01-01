@@ -1,5 +1,6 @@
 //! Ritning och tangenter. `EpoApp::ui` körs varje bildruta.
 
+pub mod album;
 pub mod compare;
 pub mod grid;
 pub mod info;
@@ -12,7 +13,7 @@ use eframe::egui::{
     RichText, Vec2,
 };
 
-use crate::app::{Dest, EpoApp, Mode, Pick, RED, View};
+use crate::app::{Dest, EpoApp, GOLD, Mode, Pick, RED, View};
 use crate::stats::fmt_duration;
 
 pub const BAR_BG: Color32 = Color32::from_rgb(14, 14, 14);
@@ -104,6 +105,14 @@ fn digit(k: Key) -> Option<usize> {
         .position(|d| *d == k)
 }
 
+/// 0–9 (albumplatserna).
+fn album_digit(k: Key) -> Option<usize> {
+    use Key::*;
+    [Num0, Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9]
+        .iter()
+        .position(|d| *d == k)
+}
+
 fn handle_keys(app: &mut EpoApp, ctx: &egui::Context) {
     for (key, m, repeat) in key_events(ctx) {
         // Gemensamma kortkommandon
@@ -145,6 +154,10 @@ fn handle_keys(app: &mut EpoApp, ctx: &egui::Context) {
                 app.undo();
                 continue;
             }
+            Key::K if !repeat && app.lib.is_some() => {
+                app.set_album_mode(!app.album.enabled);
+                continue;
+            }
             _ => {}
         }
         if app.lib.is_none() {
@@ -175,6 +188,9 @@ fn single_keys(app: &mut EpoApp, key: Key, _m: Modifiers, repeat: bool) {
     if nav_keys(app, key) {
         return;
     }
+    if app.album.enabled {
+        return album_keys(app, key, repeat);
+    }
     // Sortering reagerar aldrig på upprepning: att hålla in en tangent ska inte
     // skicka iväg en hel rad bilder.
     if !repeat {
@@ -202,6 +218,34 @@ fn single_keys(app: &mut EpoApp, key: Key, _m: Modifiers, repeat: bool) {
         Key::G if !repeat => enter_grid(app),
         Key::Z => single::toggle_100(app),
         Key::Num0 | Key::Escape => app.view = View::default(),
+        Key::Plus | Key::Equals => app.view.zoom = (app.view.zoom * 1.25).min(64.0),
+        Key::Minus => app.view.zoom = (app.view.zoom / 1.25).max(1.0),
+        _ => {}
+    }
+}
+
+/// Enbildsläget i albumläget: ➡ kopierar, 0–9 väljer album, ⬅ gör ingenting.
+fn album_keys(app: &mut EpoApp, key: Key, repeat: bool) {
+    if !repeat {
+        if let Some(i) = album_digit(key) {
+            return app.select_album(i);
+        }
+        match key {
+            Key::ArrowRight | Key::S => return app.sort_current(Dest::Save),
+            Key::ArrowLeft | Key::D => return app.sort_current(Dest::Delete),
+            Key::C => {
+                return app.notify(tr!(
+                    "Jämför finns bara i sorteringsläget (K byter läge)",
+                    "Compare is only available in sorting mode (K switches)"
+                ));
+            }
+            Key::G => return enter_grid(app),
+            _ => {}
+        }
+    }
+    match key {
+        Key::Z => single::toggle_100(app),
+        Key::Escape => app.view = View::default(),
         Key::Plus | Key::Equals => app.view.zoom = (app.view.zoom * 1.25).min(64.0),
         Key::Minus => app.view.zoom = (app.view.zoom / 1.25).max(1.0),
         _ => {}
@@ -271,6 +315,11 @@ fn grid_keys(app: &mut EpoApp, key: Key, m: Modifiers, repeat: bool) {
     }
     if repeat {
         return;
+    }
+    if app.album.enabled
+        && let Some(i) = album_digit(key)
+    {
+        return app.select_album(i);
     }
     let dest = match key {
         Key::S => Some(Dest::Save),
@@ -431,7 +480,11 @@ fn top_bar(app: &mut EpoApp, ui: &mut egui::Ui) {
                 }
                 if app.lib.is_some() {
                     ui.separator();
-                    progress(app, ui);
+                    if app.album.enabled {
+                        album_progress(app, ui);
+                    } else {
+                        progress(app, ui);
+                    }
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui
@@ -463,11 +516,13 @@ fn top_bar(app: &mut EpoApp, ui: &mut egui::Ui) {
                             Mode::Grid,
                             tr!("⊞ Rutnät (G)", "⊞ Grid (G)"),
                         );
-                        ui.selectable_value(
-                            &mut mode,
-                            Mode::Compare,
-                            tr!("⬌ Jämför (C)", "⬌ Compare (C)"),
-                        );
+                        if !app.album.enabled {
+                            ui.selectable_value(
+                                &mut mode,
+                                Mode::Compare,
+                                tr!("⬌ Jämför (C)", "⬌ Compare (C)"),
+                            );
+                        }
                         ui.selectable_value(&mut mode, Mode::Single, tr!("▣ Enkel", "▣ Single"));
                         if mode != app.mode {
                             match mode {
@@ -479,6 +534,22 @@ fn top_bar(app: &mut EpoApp, ui: &mut egui::Ui) {
                                 )),
                                 m => app.mode = m,
                             }
+                        }
+                        ui.separator();
+                        // Arbetsläge: sortera (flytta) eller album (kopiera).
+                        let mut album = app.album.enabled;
+                        ui.selectable_value(&mut album, true, tr!("📚 Album (K)", "📚 Album (K)"))
+                            .on_hover_text(tr!(
+                                "Kopiera bilder till album (undermappar) utan att flytta originalen",
+                                "Copy images into albums (subfolders) without moving the originals"
+                            ));
+                        ui.selectable_value(&mut album, false, tr!("🖼 Sortera", "🖼 Sort"))
+                            .on_hover_text(tr!(
+                                "Flytta bilder till save/ och delete/",
+                                "Move images into save/ and delete/"
+                            ));
+                        if album != app.album.enabled {
+                            app.set_album_mode(album);
                         }
                     }
                 });
@@ -512,6 +583,28 @@ fn progress(app: &EpoApp, ui: &mut egui::Ui) {
         s += &tr!(format!("  ·  ~{d} kvar"), format!("  ·  ~{d} remaining"));
     }
     ui.label(RichText::new(s).color(DIM));
+}
+
+/// Albumläget: position i mappen och antal i det aktiva albumet.
+fn album_progress(app: &EpoApp, ui: &mut egui::Ui) {
+    let n = app.files().len();
+    let pos = if n == 0 { 0 } else { app.cursor + 1 };
+    let frac = if n == 0 { 1.0 } else { pos as f32 / n as f32 };
+    ui.add(
+        egui::ProgressBar::new(frac)
+            .desired_width(170.0)
+            .fill(GOLD.gamma_multiply(0.6))
+            .text(format!("{pos} / {n}")),
+    );
+    let name = app.dest_name(Dest::Save);
+    let c = app.album_count(app.album.active);
+    ui.label(
+        RichText::new(tr!(
+            format!("📚 {c} bilder i {name}/"),
+            format!("📚 {c} images in {name}/")
+        ))
+        .color(GOLD),
+    );
 }
 
 fn cloud_banner(app: &mut EpoApp, ui: &mut egui::Ui) {
@@ -677,6 +770,31 @@ const SHORTCUTS: &[(&str, &str, &str)] = &[
         "  Öppna bilden",
         "  Open the image",
     ),
+    (
+        "K",
+        "Albumläge på/av (kopiera till album i stället för att sortera)",
+        "Album mode on/off (copy into albums instead of sorting)",
+    ),
+    (
+        "  0 – 9",
+        "  Välj album (en tom plats får ett namn)",
+        "  Choose album (an empty slot gets a name)",
+    ),
+    (
+        "  ➡  /  S",
+        "  Kopiera till det valda albumet",
+        "  Copy into the chosen album",
+    ),
+    (
+        "  ⬆ / ⬇",
+        "  Bläddra (⬅ gör ingenting i albumläget)",
+        "  Browse (⬅ does nothing in album mode)",
+    ),
+    (
+        "  Ctrl+Z",
+        "  Ångra kopieringen (kopian tas bort)",
+        "  Undo the copy (the copy is removed)",
+    ),
     ("I", "Visa/dölj EXIF-info", "Show/hide EXIF info"),
     (
         "T",
@@ -704,6 +822,10 @@ undermappen save/ eller delete/ i arbetsmappen, och nästa bild visas.
 perfekt för serietagningar: välj den bästa, den andra hamnar i delete/.
 • Rutnätet (G) visar många bilder samtidigt, så att du kan markera och sortera flera på en gång.
 • Siffertangenterna 1–9 flyttar till egna kategorimappar som du anger under ⚙.
+• Albumläget (K) är till för när sorteringen är klar: öppna t.ex. save/ och \
+plocka ihop bilder till fotoalbum eller projekt. ➡ kopierar bilden till det \
+valda albumet (en undermapp), originalet ligger kvar och inget raderas. \
+0–9 byter mellan upp till tio album.
 • Bilderna förladdas och avkodas i skärmupplösning för att bläddringen ska gå \
 omedelbart. Full upplösning laddas bara när du zoomar in.
 • Molnmappar (Dropbox, Google Drive, iCloud) fungerar: filer som bara finns \
@@ -721,11 +843,16 @@ save/ or delete/ subfolder of the working folder, and the next image appears.
 perfect for bursts: pick the best, the other goes to delete/.
 • The grid (G) shows many images at once so you can select and sort several together.
 • Number keys 1–9 move images to your own category folders, set up under ⚙.
+• Album mode (K) is for when sorting is done: open e.g. save/ and gather \
+images into photo albums or projects. ➡ copies the image into the chosen \
+album (a subfolder), the original stays and nothing is deleted. 0–9 switch \
+between up to ten albums.
 • Images are preloaded and decoded at screen resolution so browsing is \
 instant. Full resolution is only loaded when you zoom in.
 • Cloud folders (Dropbox, Google Drive, iCloud) work: cloud-only files are fetched ahead of time.";
 
 fn windows(app: &mut EpoApp, ctx: &egui::Context) {
+    album::window(app, ctx);
     let mut open = app.show_help;
     egui::Window::new(tr!("Hjälp", "Help"))
         .open(&mut open)
@@ -904,7 +1031,7 @@ fn toast(app: &mut EpoApp, ctx: &egui::Context) {
                 .corner_radius(6)
                 .inner_margin(Margin::symmetric(14, 8))
                 .show(ui, |ui| {
-                    ui.label(RichText::new(&t.text).color(Color32::WHITE));
+                    ui.add(egui::Label::new(RichText::new(&t.text).color(Color32::WHITE)).extend());
                 });
         });
 }

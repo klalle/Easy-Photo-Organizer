@@ -5,7 +5,7 @@ use eframe::egui::{
     self, Align2, Color32, FontId, Rect, RichText, Sense, Stroke, StrokeKind, Vec2,
 };
 
-use crate::app::{BLUE, Dest, EpoApp, GREEN, RED};
+use crate::app::{BLUE, Dest, EpoApp, GOLD, GREEN, RED};
 use crate::config::{GRID_CELL_MAX, GRID_CELL_MIN};
 use crate::loader::Kind;
 use crate::ui::{DIM, fit_rect, uv};
@@ -65,6 +65,8 @@ enum Tool {
     Sort(Dest),
     All,
     None,
+    /// Byt aktivt album (albumläget).
+    Album(usize),
 }
 
 fn toolbar(app: &mut EpoApp, ui: &mut egui::Ui) -> Option<Tool> {
@@ -85,21 +87,53 @@ fn toolbar(app: &mut EpoApp, ui: &mut egui::Ui) -> Option<Tool> {
                 .stroke(Stroke::new(1.0, c))
         };
         let enabled = sel > 0;
-        let r = ui.add_enabled(
-            enabled,
-            colored(tr!("💾 Save markerade (S)", "💾 Save selected (S)"), GREEN),
-        );
-        crate::ui::hover_highlight(ui, &r);
-        if r.clicked() {
-            action = Some(Tool::Sort(Dest::Save));
-        }
-        let r = ui.add_enabled(
-            enabled,
-            colored(tr!("🗑 Delete markerade (D)", "🗑 Delete selected (D)"), RED),
-        );
-        crate::ui::hover_highlight(ui, &r);
-        if r.clicked() {
-            action = Some(Tool::Sort(Dest::Delete));
+        if app.album.enabled {
+            let name = app.dest_name(Dest::Save);
+            let r = ui.add_enabled(
+                enabled,
+                colored(
+                    &tr!(
+                        format!("📚 Kopiera markerade till {name} (S)"),
+                        format!("📚 Copy selected to {name} (S)")
+                    ),
+                    GOLD,
+                ),
+            );
+            crate::ui::hover_highlight(ui, &r);
+            if r.clicked() {
+                action = Some(Tool::Sort(Dest::Save));
+            }
+            // Byt album (samma som 0–9).
+            let mut active = app.album.active;
+            egui::ComboBox::from_id_salt("grid_album")
+                .selected_text(format!("{active}  {name}"))
+                .show_ui(ui, |ui| {
+                    for i in 0..crate::config::ALBUM_SLOTS {
+                        if let Some(n) = app.album.name(i) {
+                            ui.selectable_value(&mut active, i, format!("{i}  {n}"));
+                        }
+                    }
+                });
+            if active != app.album.active {
+                action = Some(Tool::Album(active));
+            }
+        } else {
+            let r = ui.add_enabled(
+                enabled,
+                colored(tr!("💾 Save markerade (S)", "💾 Save selected (S)"), GREEN),
+            );
+            crate::ui::hover_highlight(ui, &r);
+            if r.clicked() {
+                action = Some(Tool::Sort(Dest::Save));
+            }
+            let r = ui.add_enabled(
+                enabled,
+                colored(tr!("🗑 Delete markerade (D)", "🗑 Delete selected (D)"), RED),
+            );
+            crate::ui::hover_highlight(ui, &r);
+            if r.clicked() {
+                action = Some(Tool::Sort(Dest::Delete));
+            }
         }
         ui.separator();
         if ui
@@ -168,6 +202,7 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
             app.grid.selected = app.files().iter().map(|e| e.path.clone()).collect();
         }
         Some(Tool::None) => app.grid.selected.clear(),
+        Some(Tool::Album(i)) => app.select_album(i),
         None => {}
     }
     ui.add_space(4.0);
@@ -291,6 +326,21 @@ fn cell(app: &EpoApp, painter: &egui::Painter, rect: Rect, i: usize, cell_w: f32
             "✔",
             FontId::proportional(18.0),
             Color32::WHITE,
+        );
+    }
+    if app.album.enabled && app.in_album(&e.name, app.album.active) {
+        // Finns redan i det aktiva albumet.
+        let r = Rect::from_min_size(
+            img_box.left_top() + Vec2::new(6.0, 6.0),
+            Vec2::new(26.0, 22.0),
+        );
+        painter.rect_filled(r, 4, GOLD.gamma_multiply(0.85));
+        painter.text(
+            r.center(),
+            Align2::CENTER_CENTER,
+            "📚",
+            FontId::proportional(14.0),
+            Color32::BLACK,
         );
     }
     if i == app.grid.focus {

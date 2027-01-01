@@ -32,6 +32,8 @@ The new version is cross-platform (Windows, Linux, macOS) and built for speed.
 - **Fullscreen** (`F11`) hides everything except the image and the buttons.
 - **Cloud folders:** online-only Dropbox, Google Drive and iCloud files are
   downloaded ahead of you.
+- **Album mode** (`K`) for after the sorting: copy the keepers into up to ten
+  albums or projects without moving the originals.
 - Remembers where you were. English or Swedish, following the system language.
 
 ### Three views
@@ -50,6 +52,25 @@ picking the best of several similar shots.
 `Ctrl+A` and save or delete the whole selection at once.
 
 ![Grid view](docs/screenshots/grid-en.jpg)
+
+### Album mode
+
+When the sorting is done you often want to pick images from `save/` for a
+photo book or a project. Open `save/` and press `K` (or **📚 Album** in the top
+bar):
+
+- `→` copies the current image into the chosen album, which is a subfolder of
+  the working folder. The original stays where it is, and `←` does nothing.
+- `0`–`9` switch between up to ten albums. Pressing the number of an unused
+  slot asks for a name. If you only work on one project, just keep using the
+  default album `0`.
+- Browse with `↑`/`↓` or the buttons. The list on the left shows every album
+  with its number of images, and a ✔ marks the albums the current image is
+  already in. In the grid, `S` copies the whole selection.
+- `Ctrl+Z` removes the copy again. Albums are remembered per folder, and
+  renaming an album renames its folder too.
+
+![Album mode](docs/screenshots/album-en.jpg)
 
 ## Installation
 
@@ -118,6 +139,7 @@ cargo run --release -- --bench /tmp/testimages
 | `C` | Compare the current image with the last saved one: click/`←` `→` picks, `B` saves both |
 | `G` | Grid: click toggles selection, Shift-click selects a range, `Space`, `Ctrl+A`, then `S`/`D`/`1–9` or the buttons; `+`/`-` or Ctrl+scroll changes the size |
 | `I` / `T` | Show/hide EXIF info / corner thumbnails |
+| `K` | Album mode on/off: `→` copies into the chosen album, `0`–`9` switch album, `←` does nothing |
 | `F11` / ⛶ | Fullscreen without the top bar (`Esc` leaves) |
 | `F12` / `H` | Performance overlay / help |
 

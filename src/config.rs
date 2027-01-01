@@ -22,6 +22,8 @@ pub struct Config {
     pub grid_cell: f32,
     pub language: crate::i18n::LangSetting,
     pub last_folder: Option<PathBuf>,
+    /// Albumläget: gå till nästa bild efter att en bild kopierats.
+    pub album_advance: bool,
 }
 
 pub const GRID_CELL_MIN: f32 = 100.0;
@@ -39,6 +41,7 @@ impl Default for Config {
             grid_cell: 190.0,
             language: Default::default(),
             last_folder: None,
+            album_advance: true,
         }
     }
 }
@@ -90,6 +93,42 @@ pub fn session_paths(root: &Path) -> Option<(PathBuf, PathBuf)> {
 pub struct Session {
     pub root: PathBuf,
     pub last_name: Option<String>,
+    #[serde(default)]
+    pub album: AlbumState,
+}
+
+/// Antal albumplatser (tangenterna 0–9).
+pub const ALBUM_SLOTS: usize = 10;
+
+/// Albumläget sparas per arbetsmapp: olika mappar har olika projekt.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct AlbumState {
+    /// Albumläge i stället för sorteringsläge.
+    pub enabled: bool,
+    /// Mappnamn för tangenterna 0–9 (tom sträng = oanvänd).
+    pub names: [String; ALBUM_SLOTS],
+    /// Album som ➡ kopierar till.
+    pub active: usize,
+}
+
+impl Default for AlbumState {
+    fn default() -> Self {
+        let mut names: [String; ALBUM_SLOTS] = Default::default();
+        names[0] = "album".into();
+        AlbumState {
+            enabled: false,
+            names,
+            active: 0,
+        }
+    }
+}
+
+impl AlbumState {
+    pub fn name(&self, i: usize) -> Option<&str> {
+        let n = self.names.get(i)?.trim();
+        (!n.is_empty() && is_safe_dir_name(n)).then_some(n)
+    }
 }
 
 impl Session {

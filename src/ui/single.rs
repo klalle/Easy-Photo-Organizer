@@ -3,7 +3,7 @@
 
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 
-use crate::app::{Dest, EpoApp, GREEN, RED};
+use crate::app::{Dest, EpoApp, GOLD, GREEN, RED};
 use crate::loader::Kind;
 use crate::ui::{DIM, caption, fit_rect, info, label, uv};
 
@@ -130,6 +130,15 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
     // --- bildtext under bilden
     let n = app.files().len();
     let mut text = caption(&entry.name, app.orig_size(&entry.path));
+    if app.album.enabled {
+        let inside: Vec<&str> = (0..crate::config::ALBUM_SLOTS)
+            .filter(|&i| app.in_album(&entry.name, i))
+            .filter_map(|i| app.album.name(i))
+            .collect();
+        if !inside.is_empty() {
+            text += &format!("   ✔ {}", inside.join(", "));
+        }
+    }
     let cap_y = (img_rect.bottom().min(img_area.bottom()) + 6.0)
         .min(full.bottom() - CAPTION_H - BUTTONS_H + 4.0);
     let cap_pos = Pos2::new(full.center().x, cap_y);
@@ -157,7 +166,28 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
     );
 
     // --- hörnminiatyrer
-    if app.cfg.show_corners {
+    if app.cfg.show_corners && app.album.enabled {
+        let w = full.width() * app.cfg.corner_size;
+        let h = full.height() * app.cfg.corner_size * 1.2;
+        let right = Rect::from_min_size(
+            Pos2::new(full.right() - w - 10.0, full.bottom() - h - 10.0),
+            Vec2::new(w, h),
+        );
+        let title = format!(
+            "📚 {} ➡  ({})",
+            app.dest_name(Dest::Save),
+            app.album_count(app.album.active)
+        );
+        corner(
+            app,
+            &painter,
+            right,
+            app.last_copied.as_deref(),
+            &title,
+            GOLD,
+            Align2::RIGHT_BOTTOM,
+        );
+    } else if app.cfg.show_corners {
         let w = full.width() * app.cfg.corner_size;
         let h = full.height() * app.cfg.corner_size * 1.2;
         let left = Rect::from_min_size(
@@ -191,8 +221,22 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
     if app.cfg.show_info {
         info::show(app, &painter, full);
     }
+    if app.album.enabled {
+        crate::ui::album::list(app, ui, full);
+    }
 
-    if let Some(action) = buttons(ui, full) {
+    let copy = app.album.enabled.then(|| {
+        let name = app.dest_name(Dest::Save);
+        if app.in_album(&entry.name, app.album.active) {
+            tr!(format!("✔  Finns i {name}"), format!("✔  In {name}"))
+        } else {
+            tr!(
+                format!("Kopiera till {name}  ➡"),
+                format!("Copy to {name}  ➡")
+            )
+        }
+    });
+    if let Some(action) = buttons(ui, full, copy) {
         match action {
             Btn::Delete => app.sort_current(Dest::Delete),
             Btn::Prev => app.navigate(-1),
@@ -209,21 +253,32 @@ enum Btn {
     Save,
 }
 
-/// Knappraden centrerat längst ner: samma sak som ⬅ ⬆ ⬇ ➡.
-fn buttons(ui: &mut egui::Ui, full: Rect) -> Option<Btn> {
+/// Knappraden centrerat längst ner: samma sak som ⬅ ⬆ ⬇ ➡. I albumläget
+/// (`copy` = text på kopieringsknappen) finns ingen Delete-knapp.
+fn buttons(ui: &mut egui::Ui, full: Rect, copy: Option<String>) -> Option<Btn> {
     let (w, h, gap) = (128.0, 32.0, 8.0);
-    let total = 4.0 * w + 3.0 * gap;
+    let mut items: Vec<(Btn, String, Option<Color32>, f32)> = Vec::new();
+    if copy.is_none() {
+        items.push((Btn::Delete, "⬅  Delete".into(), Some(RED), w));
+    }
+    items.push((
+        Btn::Prev,
+        tr!("⬆  Föregående", "⬆  Previous").into(),
+        None,
+        w,
+    ));
+    items.push((Btn::Next, tr!("⬇  Nästa", "⬇  Next").into(), None, w));
+    match copy {
+        Some(text) => items.push((Btn::Save, text, Some(GOLD), 240.0)),
+        None => items.push((Btn::Save, "Save  ➡".into(), Some(GREEN), w)),
+    }
+    let total = items.iter().map(|i| i.3).sum::<f32>() + gap * (items.len() - 1) as f32;
     let y = full.bottom() - BUTTONS_H + (BUTTONS_H - h) / 2.0 - 2.0;
-    let x0 = full.center().x - total / 2.0;
-    let items = [
-        (Btn::Delete, tr!("⬅  Delete", "⬅  Delete"), Some(RED)),
-        (Btn::Prev, tr!("⬆  Föregående", "⬆  Previous"), None),
-        (Btn::Next, tr!("⬇  Nästa", "⬇  Next"), None),
-        (Btn::Save, tr!("Save  ➡", "Save  ➡"), Some(GREEN)),
-    ];
+    let mut x = full.center().x - total / 2.0;
     let mut clicked = None;
-    for (i, (action, text, color)) in items.into_iter().enumerate() {
-        let rect = Rect::from_min_size(Pos2::new(x0 + i as f32 * (w + gap), y), Vec2::new(w, h));
+    for (action, text, color, w) in items {
+        let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, h));
+        x += w + gap;
         let mut b = egui::Button::new(egui::RichText::new(text).size(15.0).color(Color32::WHITE))
             .corner_radius(5);
         b = match color {

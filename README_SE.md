@@ -32,6 +32,8 @@ Den nya versionen fungerar på flera plattformar (Windows, Linux, macOS) och är
 - **Helskärm** (`F11`) döljer allt utom bilden och knapparna.
 - **Molnmappar:** filer som bara finns online i Dropbox, Google Drive och
   iCloud laddas ner i förväg.
+- **Albumläge** (`K`) för när sorteringen är klar: kopiera de bästa bilderna
+  till upp till tio album eller projekt utan att flytta originalen.
 - Kommer ihåg var du var. Svenska eller engelska efter systemets språk.
 
 ### Tre visningslägen
@@ -50,6 +52,25 @@ ska välja den bästa av flera liknande bilder.
 och spara eller radera hela markeringen på en gång.
 
 ![Rutnätsläget](docs/screenshots/grid-sv.jpg)
+
+### Albumläget
+
+När sorteringen är klar vill man ofta plocka bilder ur `save/` till ett
+fotoalbum eller ett projekt. Öppna `save/` och tryck `K` (eller **📚 Album** i
+toppfältet):
+
+- `→` kopierar den aktuella bilden till det valda albumet, som är en undermapp
+  i arbetsmappen. Originalet ligger kvar, och `←` gör ingenting.
+- `0`–`9` byter mellan upp till tio album. Trycker du på siffran för en tom
+  plats får du ge albumet ett namn. Jobbar du bara med ett projekt använder du
+  standardalbumet `0`.
+- Bläddra med `↑`/`↓` eller knapparna. Listan till vänster visar alla album
+  och hur många bilder de har, och ✔ visar vilka album den aktuella bilden
+  redan finns i. I rutnätet kopierar `S` hela markeringen.
+- `Ctrl+Z` tar bort kopian igen. Albumen sparas per mapp, och byter du namn på
+  ett album byter mappen namn också.
+
+![Albumläget](docs/screenshots/album-sv.jpg)
 
 ## Installation
 
@@ -118,6 +139,7 @@ cargo run --release -- --bench /tmp/testbilder
 | `C` | Jämför aktuell bild med senast sparade: klick/`←` `→` väljer, `B` sparar båda |
 | `G` | Rutnät: klick markerar/avmarkerar, Shift-klick markerar ett intervall, `Space`, `Ctrl+A`, sedan `S`/`D`/`1–9` eller knapparna; `+`/`-` eller Ctrl+scroll ändrar storleken |
 | `I` / `T` | Visa/dölj EXIF-info / hörnminiatyrer |
+| `K` | Albumläge på/av: `→` kopierar till valt album, `0`–`9` byter album, `←` gör ingenting |
 | `F11` / ⛶ | Helskärm utan toppfält (`Esc` lämnar) |
 | `F12` / `H` | Prestanda-overlay / hjälp |
 
