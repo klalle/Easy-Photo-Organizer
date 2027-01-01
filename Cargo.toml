@@ -1,6 +1,6 @@
 [package]
 name = "epo_rust"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Easy Photo Organizer – extremely fast photo sorting into save / delete / categories"
 license = "MIT"
@@ -30,3 +30,6 @@ codegen-units = 4
 # Avkodning måste vara snabb även i debug-läge
 [profile.dev.package."*"]
 opt-level = 3
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Easy Photo Organizer
+GenericName=Photo sorter
+GenericName[sv]=Bildsorterare
+Comment=Sort large photo folders into save/delete with one key press
+Comment[sv]=Sortera stora bildmappar till save/delete med ett tangenttryck
+Exec=epo %f
+Icon=epo
+Terminal=false
+Categories=Graphics;Photography;Viewer;
+MimeType=inode/directory;

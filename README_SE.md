@@ -10,9 +10,32 @@ arbetsmappen. Appen är skriven i Rust (egui) och fungerar på Windows, Linux oc
 
 Appen raderar aldrig något på riktigt: `delete/` är en vanlig mapp som du tömmer själv.
 
+Projektet är en omskrivning från grunden av min befintliga Windows Store-app
+med samma namn, som finns att ladda ner från
+[Microsoft Store](https://apps.microsoft.com/detail/9nsmb0r66pbb).
+Den nya versionen fungerar på flera plattformar (Windows, Linux, macOS) och är byggd för hastighet.
+
 ## Installation
 
 Färdiga program finns under **[Releases](https://github.com/klalle/Easy-Photo-Organizer/releases/latest)**.
+
+### Windows
+
+1. Ladda ner `epo-<version>-windows-x86_64.zip` från [senaste releasen](https://github.com/klalle/Easy-Photo-Organizer/releases/latest).
+2. Packa upp och kör `Easy Photo Organizer.exe`. Ingen installation behövs.
+
+Programmet är inte kodsignerat än, så Windows SmartScreen kan varna första
+gången. Klicka på **Mer information → Kör ändå**.
+
+### macOS (Apple Silicon och Intel)
+
+1. Ladda ner `epo-<version>-macos-universal.zip` från [senaste releasen](https://github.com/klalle/Easy-Photo-Organizer/releases/latest).
+2. Packa upp och flytta **Easy Photo Organizer.app** till *Program*.
+3. Appen är inte notariserad av Apple, så första gången **högerklickar** du och väljer
+   **Öppna**, och bekräftar. Säger macOS att appen är "skadad" kör du:
+   ```sh
+   xattr -dr com.apple.quarantine "/Applications/Easy Photo Organizer.app"
+   ```
 
 ### Linux (x86_64)
 
@@ -22,20 +45,15 @@ Färdiga program finns under **[Releases](https://github.com/klalle/Easy-Photo-O
    tar -xzf epo-*-linux-x86_64.tar.gz
    ./epo-*-linux-x86_64/epo
    ```
-   Lägg gärna `epo` i `~/.local/bin` så att programmet kan startas var som helst.
+3. Valfritt, för att få programmet i programmenyn med ikon:
+   ```sh
+   cd epo-*-linux-x86_64
+   install -Dm755 epo ~/.local/bin/epo
+   install -Dm644 epo.png ~/.local/share/icons/hicolor/256x256/apps/epo.png
+   install -Dm644 epo.desktop ~/.local/share/applications/epo.desktop
+   ```
 
 Programmet kräver glibc 2.35 eller nyare (Ubuntu 22.04, Debian 12, Fedora 36 eller nyare).
-
-### Windows och macOS
-
-Färdiga binärer för Windows och macOS kommer snart. Tills dess kan du bygga
-själv med [Rust](https://rustup.rs):
-
-```sh
-git clone https://github.com/klalle/Easy-Photo-Organizer.git
-cd Easy-Photo-Organizer
-cargo run --release
-```
 
 ## Bygga från källkod
 
@@ -64,7 +82,8 @@ cargo run --release -- --bench /tmp/testbilder
 | `C` | Jämför aktuell bild med senast sparade: klick/`←` `→` väljer, `B` sparar båda |
 | `G` | Rutnät: klick markerar/avmarkerar, Shift-klick markerar ett intervall, `Space`, `Ctrl+A`, sedan `S`/`D`/`1–9` eller knapparna; `+`/`-` eller Ctrl+scroll ändrar storleken |
 | `I` / `T` | Visa/dölj EXIF-info / hörnminiatyrer |
-| `F11` / `F12` / `H` | Helskärm / prestanda-overlay / hjälp |
+| `F11` / ⛶ | Helskärm utan toppfält (`Esc` lämnar) |
+| `F12` / `H` | Prestanda-overlay / hjälp |
 
 I enbildsläget finns också knappar längst ner (Delete, Föregående, Nästa,
 Save). Vid hörnminiatyrerna och i inforutan visas hur många bilder som ligger

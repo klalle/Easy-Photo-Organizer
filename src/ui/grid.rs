@@ -85,22 +85,20 @@ fn toolbar(app: &mut EpoApp, ui: &mut egui::Ui) -> Option<Tool> {
                 .stroke(Stroke::new(1.0, c))
         };
         let enabled = sel > 0;
-        if ui
-            .add_enabled(
-                enabled,
-                colored(tr!("💾 Save markerade (S)", "💾 Save selected (S)"), GREEN),
-            )
-            .clicked()
-        {
+        let r = ui.add_enabled(
+            enabled,
+            colored(tr!("💾 Save markerade (S)", "💾 Save selected (S)"), GREEN),
+        );
+        crate::ui::hover_highlight(ui, &r);
+        if r.clicked() {
             action = Some(Tool::Sort(Dest::Save));
         }
-        if ui
-            .add_enabled(
-                enabled,
-                colored(tr!("🗑 Delete markerade (D)", "🗑 Delete selected (D)"), RED),
-            )
-            .clicked()
-        {
+        let r = ui.add_enabled(
+            enabled,
+            colored(tr!("🗑 Delete markerade (D)", "🗑 Delete selected (D)"), RED),
+        );
+        crate::ui::hover_highlight(ui, &r);
+        if r.clicked() {
             action = Some(Tool::Sort(Dest::Delete));
         }
         ui.separator();

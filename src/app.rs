@@ -135,6 +135,10 @@ pub struct EpoApp {
     pub show_help: bool,
     pub show_debug: bool,
     pub show_settings: bool,
+    /// Helskärm: OS-helskärm och inget toppfält.
+    pub fullscreen: bool,
+    /// OS:et har bekräftat helskärmen (så att vi märker om den lämnas utifrån).
+    pub fullscreen_confirmed: bool,
     pub debug: DebugInfo,
 }
 
@@ -178,6 +182,8 @@ impl EpoApp {
             show_help: false,
             show_debug: false,
             show_settings: false,
+            fullscreen: false,
+            fullscreen_confirmed: false,
             debug: DebugInfo::default(),
             cfg,
         };

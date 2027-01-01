@@ -10,9 +10,32 @@ of the working folder. Written in Rust (egui), it runs on Windows, Linux and mac
 
 Nothing is ever really deleted: `delete/` is an ordinary folder that you empty yourself.
 
+This project is a ground-up rewrite of my existing Windows Store app with the
+same name, which you can get from the
+[Microsoft Store](https://apps.microsoft.com/detail/9nsmb0r66pbb).
+The new version is cross-platform (Windows, Linux, macOS) and built for speed.
+
 ## Installation
 
 Ready-made builds are on the **[Releases](https://github.com/klalle/Easy-Photo-Organizer/releases/latest)** page.
+
+### Windows
+
+1. Download `epo-<version>-windows-x86_64.zip` from the [latest release](https://github.com/klalle/Easy-Photo-Organizer/releases/latest).
+2. Extract it and run `Easy Photo Organizer.exe`. No installation is needed.
+
+The program is not code-signed yet, so Windows SmartScreen may warn the first
+time. Click **More info → Run anyway**.
+
+### macOS (Apple Silicon and Intel)
+
+1. Download `epo-<version>-macos-universal.zip` from the [latest release](https://github.com/klalle/Easy-Photo-Organizer/releases/latest).
+2. Extract it and move **Easy Photo Organizer.app** to *Applications*.
+3. The app is not notarized by Apple, so the first time you **right-click → Open**
+   and confirm. If macOS says the app is "damaged", run:
+   ```sh
+   xattr -dr com.apple.quarantine "/Applications/Easy Photo Organizer.app"
+   ```
 
 ### Linux (x86_64)
 
@@ -22,20 +45,15 @@ Ready-made builds are on the **[Releases](https://github.com/klalle/Easy-Photo-O
    tar -xzf epo-*-linux-x86_64.tar.gz
    ./epo-*-linux-x86_64/epo
    ```
-   Put `epo` in `~/.local/bin` if you want to start it from anywhere.
+3. Optional, to get it in the application menu with an icon:
+   ```sh
+   cd epo-*-linux-x86_64
+   install -Dm755 epo ~/.local/bin/epo
+   install -Dm644 epo.png ~/.local/share/icons/hicolor/256x256/apps/epo.png
+   install -Dm644 epo.desktop ~/.local/share/applications/epo.desktop
+   ```
 
 Requires glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later).
-
-### Windows and macOS
-
-Ready-made Windows and macOS binaries are coming soon. Until then you can
-build it yourself with [Rust](https://rustup.rs):
-
-```sh
-git clone https://github.com/klalle/Easy-Photo-Organizer.git
-cd Easy-Photo-Organizer
-cargo run --release
-```
 
 ## Building from source
 
@@ -64,7 +82,8 @@ cargo run --release -- --bench /tmp/testimages
 | `C` | Compare the current image with the last saved one: click/`←` `→` picks, `B` saves both |
 | `G` | Grid: click toggles selection, Shift-click selects a range, `Space`, `Ctrl+A`, then `S`/`D`/`1–9` or the buttons; `+`/`-` or Ctrl+scroll changes the size |
 | `I` / `T` | Show/hide EXIF info / corner thumbnails |
-| `F11` / `F12` / `H` | Fullscreen / performance overlay / help |
+| `F11` / ⛶ | Fullscreen without the top bar (`Esc` leaves) |
+| `F12` / `H` | Performance overlay / help |
 
 Single-image mode also has buttons at the bottom (Delete, Previous, Next,
 Save). The corner thumbnails and the info box show how many images are in

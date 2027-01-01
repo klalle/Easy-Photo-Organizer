@@ -230,7 +230,11 @@ fn buttons(ui: &mut egui::Ui, full: Rect) -> Option<Btn> {
             Some(c) => b.fill(c.gamma_multiply(0.35)).stroke(Stroke::new(1.0, c)),
             None => b.fill(Color32::from_gray(32)),
         };
-        if ui.put(rect, b).clicked() {
+        let r = ui.put(rect, b);
+        if color.is_some() {
+            crate::ui::hover_highlight(ui, &r);
+        }
+        if r.clicked() {
             clicked = Some(action);
         }
     }

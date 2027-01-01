@@ -38,8 +38,13 @@ impl eframe::App for EpoApp {
         self.update_screen_target(&ctx);
         self.receive(&ctx);
 
-        top_bar(self, ui);
-        cloud_banner(self, ui);
+        sync_fullscreen(self, &ctx);
+        if self.fullscreen {
+            fullscreen_exit_button(self, &ctx);
+        } else {
+            top_bar(self, ui);
+            cloud_banner(self, ui);
+        }
         egui::CentralPanel::no_frame().show(ui, |ui| {
             if self.lib.is_none() {
                 return welcome(self, ui);
@@ -121,8 +126,11 @@ fn handle_keys(app: &mut EpoApp, ctx: &egui::Context) {
                 continue;
             }
             Key::F11 => {
-                let fs = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fs));
+                toggle_fullscreen(app, ctx);
+                continue;
+            }
+            Key::Escape if app.fullscreen && app.mode == Mode::Single && app.view.zoom <= 1.0 => {
+                toggle_fullscreen(app, ctx);
                 continue;
             }
             Key::I => {
@@ -301,6 +309,67 @@ fn grid_keys(app: &mut EpoApp, key: Key, m: Modifiers, repeat: bool) {
 }
 
 // ----------------------------------------------------------------------
+// Helskärm
+
+pub fn toggle_fullscreen(app: &mut EpoApp, ctx: &egui::Context) {
+    app.fullscreen = !app.fullscreen;
+    app.fullscreen_confirmed = false;
+    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(app.fullscreen));
+}
+
+/// Lämnas helskärmen utifrån (t.ex. med fönsterhanterarens tangent) visas toppfältet igen.
+fn sync_fullscreen(app: &mut EpoApp, ctx: &egui::Context) {
+    if !app.fullscreen {
+        return;
+    }
+    match ctx.input(|i| i.viewport().fullscreen) {
+        Some(true) => app.fullscreen_confirmed = true,
+        Some(false) if app.fullscreen_confirmed => {
+            app.fullscreen = false;
+            app.fullscreen_confirmed = false;
+        }
+        _ => {}
+    }
+}
+
+fn fullscreen_exit_button(app: &mut EpoApp, ctx: &egui::Context) {
+    // Diskret tills musen närmar sig överkanten.
+    let near_top = ctx.input(|i| i.pointer.hover_pos().is_some_and(|p| p.y < 80.0));
+    let alpha = if near_top { 230 } else { 70 };
+    let mut clicked = false;
+    egui::Area::new(egui::Id::unique("fs_exit"))
+        .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 6.0))
+        .order(egui::Order::Foreground)
+        .show(ctx, |ui| {
+            let text = RichText::new(tr!("⛶  Avsluta helskärm (F11)", "⛶  Exit fullscreen (F11)"))
+                .color(Color32::from_white_alpha(alpha));
+            let b = egui::Button::new(text)
+                .fill(Color32::from_black_alpha(alpha / 2 + 40))
+                .stroke((1.0, Color32::from_white_alpha(alpha / 3)));
+            let r = ui.add(b);
+            hover_highlight(ui, &r);
+            clicked = r.clicked();
+        });
+    if clicked {
+        toggle_fullscreen(app, ctx);
+    }
+}
+
+/// Egen hovereffekt för knappar med egen färg (egui:s egen syns inte då).
+pub fn hover_highlight(ui: &egui::Ui, r: &egui::Response) {
+    if r.hovered() && r.enabled() {
+        ui.painter()
+            .rect_filled(r.rect, 5, Color32::from_white_alpha(28));
+        ui.painter().rect_stroke(
+            r.rect,
+            5,
+            (1.5, Color32::from_white_alpha(120)),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
+// ----------------------------------------------------------------------
 // Toppfält
 
 fn open_dialog(app: &mut EpoApp, ctx: &egui::Context) {
@@ -378,6 +447,13 @@ fn top_bar(app: &mut EpoApp, ui: &mut egui::Ui) {
                         .clicked()
                     {
                         app.show_settings = !app.show_settings;
+                    }
+                    if ui
+                        .button("⛶")
+                        .on_hover_text(tr!("Helskärm (F11)", "Fullscreen (F11)"))
+                        .clicked()
+                    {
+                        toggle_fullscreen(app, &ctx);
                     }
                     if app.lib.is_some() {
                         ui.separator();
@@ -607,7 +683,11 @@ const SHORTCUTS: &[(&str, &str, &str)] = &[
         "Visa/dölj hörnminiatyrer",
         "Show/hide corner thumbnails",
     ),
-    ("F11", "Helskärm", "Fullscreen"),
+    (
+        "F11  /  ⛶",
+        "Helskärm utan toppfält (Esc lämnar)",
+        "Fullscreen without the top bar (Esc leaves)",
+    ),
     ("F12", "Prestanda-overlay", "Performance overlay"),
     ("H  /  F1", "Den här hjälpen", "This help"),
 ];

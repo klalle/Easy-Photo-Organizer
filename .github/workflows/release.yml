@@ -1,25 +1,32 @@
 name: Release
 
-# Bygger native binärer och lägger upp dem som en GitHub-release.
-# Startas av en tagg (t.ex. `git tag v0.1.0 && git push --tags`) eller manuellt.
+# Bygger native program för Linux, Windows och macOS och laddar upp dem till
+# GitHub-releasen för taggen. Startas av en tagg (`git tag v0.2.0 && git push
+# origin v0.2.0`) eller manuellt.
+#
+# Obs: i det här repot nekas Actions att *skapa* releaser (HTTP 403), men får
+# ladda upp filer. Skapa därför releasen först, t.ex.
+#   gh release create v0.2.0 --title "epo v0.2.0" --generate-notes
+# och pusha sedan taggen. Jobbet nedan försöker ändå skapa den om den saknas.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tagg för releasen (t.ex. v0.1.0)"
+        description: "Tagg för releasen (t.ex. v0.2.0)"
         required: true
 
 permissions:
   contents: write
 
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
 jobs:
   linux:
     # Äldre Ubuntu ger en äldre glibc, så att binären fungerar på fler distributioner.
     runs-on: ubuntu-22.04
-    env:
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -30,13 +37,113 @@ jobs:
           NAME=epo-${TAG}-linux-x86_64
           mkdir -p dist/$NAME
           cp target/release/epo_rust dist/$NAME/epo
-          cp README.md README_SE.md dist/$NAME/
+          cp assets/icon-app.png dist/$NAME/epo.png
+          cp assets/epo.desktop README.md README_SE.md dist/$NAME/
           tar -C dist -czf dist/$NAME.tar.gz $NAME
           (cd dist && sha256sum $NAME.tar.gz > $NAME.tar.gz.sha256)
-      - name: Publicera release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*.tar.gz*
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release
+      - name: Packa
+        shell: pwsh
+        run: |
+          $name = "epo-$env:TAG-windows-x86_64"
+          New-Item -ItemType Directory -Force dist/$name | Out-Null
+          Copy-Item target/release/epo_rust.exe "dist/$name/Easy Photo Organizer.exe"
+          Copy-Item README.md, README_SE.md dist/$name/
+          Compress-Archive -Path dist/$name -DestinationPath dist/$name.zip
+          $hash = (Get-FileHash dist/$name.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name.zip" | Out-File -Encoding ascii -NoNewline dist/$name.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*.zip*
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Bygg för Apple Silicon och Intel
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+      - name: Skapa .app (universal)
+        run: |
+          VERSION=${TAG#v}
+          APP="dist/Easy Photo Organizer.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          lipo -create -output "$APP/Contents/MacOS/epo" \
+            target/aarch64-apple-darwin/release/epo_rust \
+            target/x86_64-apple-darwin/release/epo_rust
+          # Ikon: PNG -> .iconset -> .icns
+          ICONSET=dist/epo.iconset
+          mkdir -p $ICONSET
+          for s in 16 32 128 256; do
+            sips -z $s $s assets/icon-app.png --out $ICONSET/icon_${s}x${s}.png >/dev/null
+            d=$((s*2)); [ $d -le 512 ] && sips -z $d $d assets/icon-app.png --out $ICONSET/icon_${s}x${s}@2x.png >/dev/null
+          done
+          iconutil -c icns $ICONSET -o "$APP/Contents/Resources/epo.icns"
+          cat > "$APP/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>Easy Photo Organizer</string>
+            <key>CFBundleDisplayName</key><string>Easy Photo Organizer</string>
+            <key>CFBundleIdentifier</key><string>io.github.klalle.easyphotoorganizer</string>
+            <key>CFBundleExecutable</key><string>epo</string>
+            <key>CFBundleIconFile</key><string>epo</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+            <key>CFBundleVersion</key><string>${VERSION}</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          plutil -lint "$APP/Contents/Info.plist"
+          # Ad hoc-signering krävs för att appen ska starta på Apple Silicon.
+          codesign --force --deep --sign - "$APP"
+          NAME=epo-${TAG}-macos-universal
+          cp README.md README_SE.md dist/
+          (cd dist && ditto -c -k --keepParent "Easy Photo Organizer.app" $NAME.zip \
+            && shasum -a 256 $NAME.zip > $NAME.zip.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*.zip*
+
+  publish:
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Ladda upp till releasen
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || \
-            gh release create "$TAG" --title "epo $TAG" --generate-notes --target "$GITHUB_SHA"
-          gh release upload "$TAG" dist/*.tar.gz dist/*.sha256 --clobber
+          ls -la dist
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "epo $TAG" --generate-notes --target "$GITHUB_SHA" || {
+              echo "::error::Kunde inte skapa releasen. Skapa den manuellt (gh release create $TAG) och kör om jobbet."
+              exit 1
+            }
+          fi
+          gh release upload "$TAG" dist/* --clobber
