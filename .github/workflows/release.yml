@@ -31,7 +31,7 @@ jobs:
           NAME=epo-${TAG}-linux-x86_64
           mkdir -p dist/$NAME
           cp target/release/epo_rust dist/$NAME/epo
-          cp README.md dist/$NAME/
+          cp README.md README_SE.md dist/$NAME/
           tar -C dist -czf dist/$NAME.tar.gz $NAME
           (cd dist && sha256sum $NAME.tar.gz > $NAME.tar.gz.sha256)
       - name: Publicera release

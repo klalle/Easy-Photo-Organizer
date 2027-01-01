@@ -1,0 +1,104 @@
+# Easy Photo Organizer (epo)
+
+**🇬🇧 [Read in English](README.md)**
+
+Extremt snabb bildsorterare.
+
+Gå igenom stora bildmappar med ett tangenttryck per bild. Bilderna flyttas till
+undermapparna `save/` och `delete/` (plus valfria kategorimappar 1–9) i
+arbetsmappen. Appen är skriven i Rust (egui) och fungerar på Windows, Linux och macOS.
+
+Appen raderar aldrig något på riktigt: `delete/` är en vanlig mapp som du tömmer själv.
+
+## Installation
+
+Färdiga program finns under **[Releases](https://github.com/klalle/Easy-Photo-Organizer/releases/latest)**.
+
+### Linux (x86_64)
+
+1. Ladda ner `epo-<version>-linux-x86_64.tar.gz` från [senaste releasen](https://github.com/klalle/Easy-Photo-Organizer/releases/latest).
+2. Packa upp och starta:
+   ```sh
+   tar -xzf epo-*-linux-x86_64.tar.gz
+   ./epo-*-linux-x86_64/epo
+   ```
+   Lägg gärna `epo` i `~/.local/bin` så att programmet kan startas var som helst.
+
+Programmet kräver glibc 2.35 eller nyare (Ubuntu 22.04, Debian 12, Fedora 36 eller nyare).
+
+### Windows och macOS
+
+Färdiga binärer för Windows och macOS kommer snart. Tills dess kan du bygga
+själv med [Rust](https://rustup.rs):
+
+```sh
+git clone https://github.com/klalle/Easy-Photo-Organizer.git
+cd Easy-Photo-Organizer
+cargo run --release
+```
+
+## Bygga från källkod
+
+```sh
+cargo run --release -- /sökväg/till/bilder     # eller starta utan argument och välj mapp
+```
+
+Testbilder och prestandamätning:
+
+```sh
+cargo run --release -- --gen-test-images /tmp/testbilder 500
+cargo run --release -- --bench /tmp/testbilder
+```
+
+## Tangenter
+
+| Tangent | Funktion |
+|---|---|
+| `→` / `S` | Spara (flytta till `save/`) |
+| `←` / `D` | Radera (flytta till `delete/`) |
+| `1`–`9` | Flytta till kategorimapp (⚙ Inställningar) |
+| `↑` / `↓` | Bläddra utan att sortera (`PgUp`/`PgDn`, `Home`/`End`) |
+| `Ctrl+Z` / `Backsteg` | Ångra, i flera steg och även efter omstart |
+| Scroll, `+`/`-`, dra | Zooma och panorera (full upplösning laddas vid behov) |
+| `Z` / dubbelklick | 100 % ↔ anpassad · `0`/`Esc` anpassa |
+| `C` | Jämför aktuell bild med senast sparade: klick/`←` `→` väljer, `B` sparar båda |
+| `G` | Rutnät: klick markerar/avmarkerar, Shift-klick markerar ett intervall, `Space`, `Ctrl+A`, sedan `S`/`D`/`1–9` eller knapparna; `+`/`-` eller Ctrl+scroll ändrar storleken |
+| `I` / `T` | Visa/dölj EXIF-info / hörnminiatyrer |
+| `F11` / `F12` / `H` | Helskärm / prestanda-overlay / hjälp |
+
+I enbildsläget finns också knappar längst ner (Delete, Föregående, Nästa,
+Save). Vid hörnminiatyrerna och i inforutan visas hur många bilder som ligger
+i `save/` och `delete/`. Knappen 🗁 öppnar arbetsmappen i systemets filhanterare.
+
+## Språk
+
+Gränssnittet visas på svenska om datorns språk är svenska och annars på
+engelska. Du kan också välja språk under ⚙ Inställningar. Ett nytt språk läggs till
+genom att texterna översätts i `tr!`-anropen (se `src/i18n.rs`). Någon
+automatisk översättning finns inte.
+
+## Hastighet
+
+* JPEG avkodas direkt i skärmstorlek: IDCT-skalning 1/2–1/8 (`jpeg-decoder`) och
+  sedan exakt SIMD-skalning (`fast_image_resize`). Full upplösning avkodas först
+  när du zoomar in.
+* En trådpool förladdar 8 bilder framåt och 2 bakåt (ställbart). Prioriteten följer
+  bläddringsriktningen, och inaktuella jobb kastas när du hoppar.
+* Pixlarna konverteras i arbetstrådarna. GUI-tråden laddar bara upp färdiga
+  texturer, med en tidsbudget per bildruta.
+* Rutnätet använder EXIF:s inbäddade miniatyr när den har rätt proportioner.
+
+## Molnmappar (Dropbox, Google Drive, iCloud)
+
+Peka ut den lokalt synkade mappen. Att flytta filer till `save/` och `delete/` är
+bara en rename, som molnklienten synkar som en flytt. Online-only-filer känns igen
+(på Windows via filattribut, på macOS via `SF_DATALESS`) och hämtas i bakgrunden
+40 bilder före dig. Knappen **Ladda ner alla nu** hämtar hela mappen. Vill du att
+mappen alltid ska finnas lokalt markerar du den som "Tillgänglig offline" i
+molnklienten.
+
+## Data
+
+Inställningar och sessioner (ångra-logg och position) sparas i OS:ets konfig- och
+datakatalog (`~/.config/epo_rust`, `~/.local/share/epo_rust` på Linux). Inget
+skrivs till bildmappen utom undermapparna.
