@@ -185,7 +185,10 @@ fn single_keys(app: &mut EpoApp, key: Key, _m: Modifiers, repeat: bool) {
             if app.last_saved.is_some() {
                 app.mode = Mode::Compare;
             } else {
-                app.notify_err("Spara en bild först, sedan kan du jämföra mot den");
+                app.notify_err(tr!(
+                    "Spara en bild först, sedan kan du jämföra mot den",
+                    "Save an image first, then you can compare against it"
+                ));
             }
         }
         Key::G if !repeat => enter_grid(app),
@@ -291,6 +294,8 @@ fn grid_keys(app: &mut EpoApp, key: Key, m: Modifiers, repeat: bool) {
             }
         }
         Key::G => leave_grid(app, None),
+        Key::Plus | Key::Equals => grid::resize_cells(app, 1.2),
+        Key::Minus => grid::resize_cells(app, 1.0 / 1.2),
         _ => {}
     }
 }
@@ -299,15 +304,16 @@ fn grid_keys(app: &mut EpoApp, key: Key, m: Modifiers, repeat: bool) {
 // Toppfält
 
 fn open_dialog(app: &mut EpoApp, ctx: &egui::Context) {
-    let mut d = rfd::FileDialog::new().set_title("Välj arbetsmapp");
+    let mut d = rfd::FileDialog::new().set_title(tr!("Välj arbetsmapp", "Choose working folder"));
     if let Some(l) = &app.lib {
         d = d.set_directory(&l.root);
     }
     match d.pick_folder() {
         Some(p) => app.open_folder(&p, ctx),
-        None => {
-            app.notify("Ingen mapp vald. Fungerar inte dialogen kan du skriva sökvägen i fältet.")
-        }
+        None => app.notify(tr!(
+            "Ingen mapp vald. Fungerar inte dialogen kan du skriva sökvägen i fältet.",
+            "No folder chosen. If the dialog doesn't work, type the path in the field."
+        )),
     }
 }
 
@@ -321,14 +327,35 @@ fn top_bar(app: &mut EpoApp, ui: &mut egui::Ui) {
         )
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                if ui.button("📂 Välj arbetsmapp").clicked() {
+                if ui
+                    .button(tr!("📂 Välj arbetsmapp", "📂 Choose folder"))
+                    .clicked()
+                {
                     open_dialog(app, &ctx);
                 }
                 let r = ui.add(
                     egui::TextEdit::singleline(&mut app.path_input)
-                        .desired_width(280.0)
-                        .hint_text("…eller skriv en sökväg + Enter"),
+                        .desired_width(260.0)
+                        .hint_text(tr!(
+                            "…eller skriv en sökväg + Enter",
+                            "…or type a path + Enter"
+                        )),
                 );
+                if let Some(root) = app.lib.as_ref().map(|l| l.root.clone())
+                    && ui
+                        .button("🗁")
+                        .on_hover_text(tr!(
+                            "Öppna arbetsmappen i filhanteraren",
+                            "Open the working folder in the file manager"
+                        ))
+                        .clicked()
+                    && let Err(e) = open_in_file_manager(&root)
+                {
+                    app.notify_err(tr!(
+                        format!("Kunde inte öppna filhanteraren: {e}"),
+                        format!("Could not open the file manager: {e}")
+                    ));
+                }
                 if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                     let p = std::path::PathBuf::from(app.path_input.trim());
                     app.open_folder(&p, &ctx);
@@ -338,22 +365,42 @@ fn top_bar(app: &mut EpoApp, ui: &mut egui::Ui) {
                     progress(app, ui);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button("?").on_hover_text("Kortkommandon (H)").clicked() {
+                    if ui
+                        .button("?")
+                        .on_hover_text(tr!("Hjälp (H)", "Help (H)"))
+                        .clicked()
+                    {
                         app.show_help = !app.show_help;
                     }
-                    if ui.button("⚙").on_hover_text("Inställningar").clicked() {
+                    if ui
+                        .button("⚙")
+                        .on_hover_text(tr!("Inställningar", "Settings"))
+                        .clicked()
+                    {
                         app.show_settings = !app.show_settings;
                     }
                     if app.lib.is_some() {
                         ui.separator();
                         let mut mode = app.mode;
-                        ui.selectable_value(&mut mode, Mode::Grid, "⊞ Rutnät (G)");
-                        ui.selectable_value(&mut mode, Mode::Compare, "⬌ Jämför (C)");
-                        ui.selectable_value(&mut mode, Mode::Single, "▣ Enkel");
+                        ui.selectable_value(
+                            &mut mode,
+                            Mode::Grid,
+                            tr!("⊞ Rutnät (G)", "⊞ Grid (G)"),
+                        );
+                        ui.selectable_value(
+                            &mut mode,
+                            Mode::Compare,
+                            tr!("⬌ Jämför (C)", "⬌ Compare (C)"),
+                        );
+                        ui.selectable_value(&mut mode, Mode::Single, tr!("▣ Enkel", "▣ Single"));
                         if mode != app.mode {
                             match mode {
                                 Mode::Grid => enter_grid(app),
                                 Mode::Single if app.mode == Mode::Grid => leave_grid(app, None),
+                                Mode::Compare if app.last_saved.is_none() => app.notify_err(tr!(
+                                    "Spara en bild först, sedan kan du jämföra mot den",
+                                    "Save an image first, then you can compare against it"
+                                )),
                                 m => app.mode = m,
                             }
                         }
@@ -377,12 +424,16 @@ fn progress(app: &EpoApp, ui: &mut egui::Ui) {
             .desired_width(170.0)
             .text(format!("{sorted} / {total}  ({:.0} %)", frac * 100.0)),
     );
-    let mut s = format!("{remaining} kvar");
+    let mut s = tr!(format!("{remaining} kvar"), format!("{remaining} left"));
     if let Some(r) = app.stats.rate() {
-        s += &format!("  ·  {r:.0} bilder/min");
+        s += &tr!(
+            format!("  ·  {r:.0} bilder/min"),
+            format!("  ·  {r:.0} images/min")
+        );
     }
     if let Some(eta) = app.stats.eta(remaining) {
-        s += &format!("  ·  ~{} kvar", fmt_duration(eta));
+        let d = fmt_duration(eta);
+        s += &tr!(format!("  ·  ~{d} kvar"), format!("  ·  ~{d} remaining"));
     }
     ui.label(RichText::new(s).color(DIM));
 }
@@ -398,21 +449,31 @@ fn cloud_banner(app: &mut EpoApp, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 if done >= total {
-                    ui.label(format!("☁ Alla {total} molnfiler är nedladdade."));
+                    ui.label(tr!(
+                        format!("☁ Alla {total} molnfiler är nedladdade."),
+                        format!("☁ All {total} cloud files are downloaded.")
+                    ));
                 } else if all {
-                    ui.label(format!("☁ Laddar ner molnfiler: {done} / {total}"));
+                    ui.label(tr!(
+                        format!("☁ Laddar ner molnfiler: {done} / {total}"),
+                        format!("☁ Downloading cloud files: {done} / {total}")
+                    ));
                     ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).desired_width(200.0));
                 } else {
-                    ui.label(format!(
-                        "☁ {total} bilder finns bara i molnet. De hämtas {} bilder före dig ({done} klara).",
-                        crate::cloud::LOOKAHEAD
+                    let la = crate::cloud::LOOKAHEAD;
+                    ui.label(tr!(
+                        format!("☁ {total} bilder finns bara i molnet. De hämtas {la} bilder före dig ({done} klara)."),
+                        format!("☁ {total} images are cloud-only. They are fetched {la} images ahead of you ({done} done).")
                     ));
-                    if ui.button("Ladda ner alla nu").clicked() {
+                    if ui.button(tr!("Ladda ner alla nu", "Download all now")).clicked() {
                         h.download_all();
                     }
                 }
                 ui.label(
-                    RichText::new("Tips: markera mappen \"Tillgänglig offline\" i Dropbox/Drive.")
+                    RichText::new(tr!(
+                        "Tips: markera mappen \"Tillgänglig offline\" i Dropbox/Drive.",
+                        "Tip: mark the folder \"Available offline\" in Dropbox/Drive."
+                    ))
                         .color(DIM)
                         .small(),
                 );
@@ -430,21 +491,24 @@ fn welcome(app: &mut EpoApp, ui: &mut egui::Ui) {
     ui.vertical_centered(|ui| {
         ui.add_space(ui.available_height() * 0.35);
         ui.label(
-            RichText::new("epo – bildsorterare")
+            RichText::new(tr!("epo – bildsorterare", "epo – image sorter"))
                 .size(28.0)
                 .color(Color32::WHITE),
         );
         ui.add_space(12.0);
         if ui
-            .button(RichText::new("📂 Välj arbetsmapp").size(18.0))
+            .button(RichText::new(tr!("📂 Välj arbetsmapp", "📂 Choose working folder")).size(18.0))
             .clicked()
         {
             open_dialog(app, &ctx);
         }
         ui.add_space(8.0);
         ui.label(
-            RichText::new("➡ save   ⬅ delete   ⬆⬇ bläddra   C jämför   G rutnät   H hjälp")
-                .color(DIM),
+            RichText::new(tr!(
+                "➡ save   ⬅ delete   ⬆⬇ bläddra   C jämför   G rutnät   H hjälp",
+                "➡ save   ⬅ delete   ⬆⬇ browse   C compare   G grid   H help"
+            ))
+            .color(DIM),
         );
     });
 }
@@ -452,102 +516,284 @@ fn welcome(app: &mut EpoApp, ui: &mut egui::Ui) {
 // ----------------------------------------------------------------------
 // Fönster och overlays
 
-const HELP: &[(&str, &str)] = &[
-    ("➡  eller  S", "Spara (flytta till save/)"),
-    ("⬅  eller  D", "Radera (flytta till delete/)"),
-    ("1 – 9", "Flytta till kategorimapp (⚙ Inställningar)"),
-    ("⬆ / ⬇", "Föregående / nästa utan att sortera"),
+/// (tangent, svenska, engelska). Rader som börjar med blanksteg hör till raden ovanför.
+const SHORTCUTS: &[(&str, &str, &str)] = &[
+    (
+        "➡  /  S",
+        "Spara (flytta till save/)",
+        "Save (move to save/)",
+    ),
+    (
+        "⬅  /  D",
+        "Radera (flytta till delete/)",
+        "Delete (move to delete/)",
+    ),
+    (
+        "1 – 9",
+        "Flytta till kategorimapp (⚙)",
+        "Move to category folder (⚙)",
+    ),
+    (
+        "⬆ / ⬇",
+        "Föregående / nästa utan att sortera",
+        "Previous / next without sorting",
+    ),
     (
         "PgUp / PgDn, Home / End",
         "Hoppa 10 / till början eller slutet",
+        "Jump 10 / to start or end",
     ),
     (
-        "Ctrl+Z  eller  Backsteg",
+        "Ctrl+Z  /  Backsteg",
         "Ångra (flera steg, även efter omstart)",
+        "Undo (multiple steps, survives restart)",
     ),
-    ("Scroll, + / −, dra", "Zooma och panorera"),
-    ("Z / dubbelklick", "Växla 100 % / anpassad"),
-    ("0  eller  Esc", "Anpassa till fönstret"),
-    ("C", "Jämför med senast sparade bild"),
+    ("Scroll, + / −, dra", "Zooma och panorera", "Zoom and pan"),
+    (
+        "Z / dubbelklick",
+        "Växla 100 % / anpassad",
+        "Toggle 100 % / fit",
+    ),
+    ("0  /  Esc", "Anpassa till fönstret", "Fit to window"),
+    (
+        "C",
+        "Jämför med senast sparade bild",
+        "Compare with last saved image",
+    ),
     (
         "  ⬅ / klick vänster",
         "  Behåll den gamla, radera den aktuella",
+        "  Keep the old one, delete the current",
     ),
     (
         "  ➡ / klick höger",
         "  Spara den aktuella, den gamla till delete",
+        "  Save the current, old one to delete",
     ),
-    ("  B", "  Spara båda"),
-    ("G", "Rutnät: klick, Shift/Ctrl-klick, Space, Ctrl+A …"),
-    ("  S / D / 1–9", "  Sortera markerade (eller fokuserad)"),
-    ("  Enter / dubbelklick", "  Öppna bilden"),
-    ("I", "Visa/dölj EXIF-info"),
-    ("T", "Visa/dölj hörnminiatyrer"),
-    ("F11", "Helskärm"),
-    ("F12", "Prestanda-overlay"),
-    ("H  eller  F1", "Den här hjälpen"),
+    ("  B", "  Spara båda", "  Save both"),
+    (
+        "G",
+        "Rutnät (knappar för Save/Delete av markerade)",
+        "Grid (buttons to Save/Delete selected)",
+    ),
+    (
+        "  klick, Shift-klick",
+        "  Markera/avmarkera en / ett intervall",
+        "  Toggle one / select a range",
+    ),
+    (
+        "  Space, Ctrl+A, Esc",
+        "  Växla, markera alla, avmarkera",
+        "  Toggle, select all, clear",
+    ),
+    (
+        "  S / D / 1–9",
+        "  Sortera markerade (eller fokuserad)",
+        "  Sort selected (or focused)",
+    ),
+    (
+        "  + / −, Ctrl+scroll",
+        "  Större / mindre miniatyrer",
+        "  Larger / smaller thumbnails",
+    ),
+    (
+        "  Enter / dubbelklick",
+        "  Öppna bilden",
+        "  Open the image",
+    ),
+    ("I", "Visa/dölj EXIF-info", "Show/hide EXIF info"),
+    (
+        "T",
+        "Visa/dölj hörnminiatyrer",
+        "Show/hide corner thumbnails",
+    ),
+    ("F11", "Helskärm", "Fullscreen"),
+    ("F12", "Prestanda-overlay", "Performance overlay"),
+    ("H  /  F1", "Den här hjälpen", "This help"),
 ];
+
+const ABOUT_SV: &str = "\
+epo hjälper dig att snabbt gå igenom en mapp full med bilder och sortera dem.
+
+• Välj en arbetsmapp. Bilderna visas en i taget, i namnordning.
+• Tryck ➡ för att spara eller ⬅ för att radera. Bilden flyttas direkt till \
+undermappen save/ eller delete/ i arbetsmappen, och nästa bild visas.
+• Inget raderas på riktigt: delete/ är en vanlig mapp som du tömmer själv när du är klar.
+• Allt kan ångras med Ctrl+Z, även efter att programmet startats om.
+• Jämförelseläget (C) visar den senast sparade bilden bredvid den aktuella, \
+perfekt för serietagningar: välj den bästa, den andra hamnar i delete/.
+• Rutnätet (G) visar många bilder samtidigt, så att du kan markera och sortera flera på en gång.
+• Siffertangenterna 1–9 flyttar till egna kategorimappar som du anger under ⚙.
+• Bilderna förladdas och avkodas i skärmupplösning för att bläddringen ska gå \
+omedelbart. Full upplösning laddas bara när du zoomar in.
+• Molnmappar (Dropbox, Google Drive, iCloud) fungerar: filer som bara finns \
+i molnet hämtas i förväg.";
+
+const ABOUT_EN: &str = "\
+epo helps you quickly go through a folder full of images and sort them.
+
+• Choose a working folder. Images are shown one at a time, in name order.
+• Press ➡ to save or ⬅ to delete. The image is moved straight into the \
+save/ or delete/ subfolder of the working folder, and the next image appears.
+• Nothing is ever really deleted: delete/ is an ordinary folder that you empty yourself when done.
+• Everything can be undone with Ctrl+Z, even after restarting the program.
+• Compare mode (C) shows the last saved image next to the current one, \
+perfect for bursts: pick the best, the other goes to delete/.
+• The grid (G) shows many images at once so you can select and sort several together.
+• Number keys 1–9 move images to your own category folders, set up under ⚙.
+• Images are preloaded and decoded at screen resolution so browsing is \
+instant. Full resolution is only loaded when you zoom in.
+• Cloud folders (Dropbox, Google Drive, iCloud) work: cloud-only files are fetched ahead of time.";
 
 fn windows(app: &mut EpoApp, ctx: &egui::Context) {
     let mut open = app.show_help;
-    egui::Window::new("Kortkommandon")
+    egui::Window::new(tr!("Hjälp", "Help"))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .max_height(ctx.content_rect().height() - 80.0)
         .show(ctx, |ui| {
-            egui::Grid::new("help")
-                .num_columns(2)
-                .spacing([24.0, 6.0])
-                .show(ui, |ui| {
-                    for (k, v) in HELP {
-                        ui.label(RichText::new(*k).strong().color(Color32::WHITE));
-                        ui.label(*v);
-                        ui.end_row();
-                    }
-                });
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.set_max_width(620.0);
+                ui.heading(tr!("Om programmet", "About"));
+                ui.add_space(4.0);
+                ui.label(tr!(ABOUT_SV, ABOUT_EN));
+                ui.add_space(12.0);
+                ui.separator();
+                ui.heading(tr!("Kortkommandon", "Keyboard shortcuts"));
+                ui.add_space(4.0);
+                egui::Grid::new("help")
+                    .num_columns(2)
+                    .spacing([24.0, 6.0])
+                    .show(ui, |ui| {
+                        for (k, sv, en) in SHORTCUTS {
+                            let k = if crate::i18n::is_sv() {
+                                k.to_string()
+                            } else {
+                                k.replace("dubbelklick", "double-click")
+                                    .replace("klick", "click")
+                                    .replace("vänster", "left")
+                                    .replace("höger", "right")
+                                    .replace("Backsteg", "Backspace")
+                                    .replace("dra", "drag")
+                            };
+                            ui.label(RichText::new(k).strong().color(Color32::WHITE));
+                            ui.label(tr!(*sv, *en));
+                            ui.end_row();
+                        }
+                    });
+            });
         });
     app.show_help = open;
 
     let mut open = app.show_settings;
     let mut changed = false;
-    egui::Window::new("Inställningar")
+    egui::Window::new(tr!("Inställningar", "Settings"))
         .open(&mut open)
         .collapsible(false)
         .show(ctx, |ui| {
-            ui.label(RichText::new("Kategorimappar (skapas i arbetsmappen)").strong());
+            use crate::i18n::LangSetting;
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(tr!("Språk", "Language")).strong());
+                let before = app.cfg.language;
+                egui::ComboBox::from_id_salt("lang")
+                    .selected_text(match app.cfg.language {
+                        LangSetting::Auto => tr!(
+                            "Automatiskt (systemets språk)",
+                            "Automatic (system language)"
+                        ),
+                        LangSetting::Sv => "Svenska",
+                        LangSetting::En => "English",
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut app.cfg.language,
+                            LangSetting::Auto,
+                            tr!(
+                                "Automatiskt (systemets språk)",
+                                "Automatic (system language)"
+                            ),
+                        );
+                        ui.selectable_value(&mut app.cfg.language, LangSetting::Sv, "Svenska");
+                        ui.selectable_value(&mut app.cfg.language, LangSetting::En, "English");
+                    });
+                if app.cfg.language != before {
+                    crate::i18n::apply(app.cfg.language);
+                    changed = true;
+                }
+            });
+            ui.separator();
+            ui.label(
+                RichText::new(tr!(
+                    "Kategorimappar (skapas i arbetsmappen)",
+                    "Category folders (created in the working folder)"
+                ))
+                .strong(),
+            );
             egui::Grid::new("cats").num_columns(2).show(ui, |ui| {
                 for (i, cat) in app.cfg.categories.iter_mut().enumerate() {
                     ui.label(format!("{}", i + 1));
                     let r = ui.add(
                         egui::TextEdit::singleline(cat)
                             .desired_width(200.0)
-                            .hint_text("(oanvänd)"),
+                            .hint_text(tr!("(oanvänd)", "(unused)")),
                     );
                     changed |= r.changed();
                     ui.end_row();
                 }
             });
             ui.separator();
-            ui.label(RichText::new("Förladdning").strong());
+            ui.label(RichText::new(tr!("Förladdning", "Preloading")).strong());
             changed |= ui
-                .add(egui::Slider::new(&mut app.cfg.prefetch_ahead, 1..=30).text("bilder framåt"))
+                .add(
+                    egui::Slider::new(&mut app.cfg.prefetch_ahead, 1..=30)
+                        .text(tr!("bilder framåt", "images ahead")),
+                )
                 .changed();
             changed |= ui
-                .add(egui::Slider::new(&mut app.cfg.prefetch_behind, 0..=10).text("bilder bakåt"))
-                .changed();
-            ui.separator();
-            changed |= ui
-                .add(egui::Slider::new(&mut app.cfg.corner_size, 0.1..=0.35).text("hörnminiatyrer"))
-                .changed();
-            changed |= ui
-                .checkbox(&mut app.cfg.show_corners, "Visa hörnminiatyrer (T)")
-                .changed();
-            changed |= ui
-                .checkbox(&mut app.cfg.show_info, "Visa EXIF-info (I)")
+                .add(
+                    egui::Slider::new(&mut app.cfg.prefetch_behind, 0..=10)
+                        .text(tr!("bilder bakåt", "images behind")),
+                )
                 .changed();
             ui.separator();
-            ui.label(RichText::new(format!("Avkodningstrådar: {}", app.loader.threads)).color(DIM));
+            changed |= ui
+                .add(
+                    egui::Slider::new(&mut app.cfg.corner_size, 0.1..=0.35)
+                        .text(tr!("hörnminiatyrer", "corner thumbnails")),
+                )
+                .changed();
+            changed |= ui
+                .add(
+                    egui::Slider::new(
+                        &mut app.cfg.grid_cell,
+                        crate::config::GRID_CELL_MIN..=crate::config::GRID_CELL_MAX,
+                    )
+                    .text(tr!("rutnätets miniatyrer (px)", "grid thumbnails (px)")),
+                )
+                .changed();
+            changed |= ui
+                .checkbox(
+                    &mut app.cfg.show_corners,
+                    tr!("Visa hörnminiatyrer (T)", "Show corner thumbnails (T)"),
+                )
+                .changed();
+            changed |= ui
+                .checkbox(
+                    &mut app.cfg.show_info,
+                    tr!("Visa EXIF-info (I)", "Show EXIF info (I)"),
+                )
+                .changed();
+            ui.separator();
+            let t = app.loader.threads;
+            ui.label(
+                RichText::new(tr!(
+                    format!("Avkodningstrådar: {t}"),
+                    format!("Decoding threads: {t}")
+                ))
+                .color(DIM),
+            );
         });
     app.show_settings = open;
     if changed {
@@ -664,4 +910,18 @@ pub fn label(
     );
     painter.galley(rect.min, galley, color);
     rect
+}
+
+/// Öppna en mapp i systemets filhanterare (Utforskaren, Finder, eller xdg-open).
+pub fn open_in_file_manager(path: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(target_os = "windows")]
+    let cmd = "explorer";
+    #[cfg(target_os = "macos")]
+    let cmd = "open";
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let cmd = "xdg-open";
+    std::process::Command::new(cmd)
+        .arg(path)
+        .spawn()
+        .map(|_| ())
 }

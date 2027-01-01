@@ -3,11 +3,13 @@
 
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 
-use crate::app::{EpoApp, GREEN, RED};
+use crate::app::{Dest, EpoApp, GREEN, RED};
 use crate::loader::Kind;
 use crate::ui::{DIM, caption, fit_rect, info, label, uv};
 
 const CAPTION_H: f32 = 30.0;
+/// Knappraden längst ner.
+const BUTTONS_H: f32 = 40.0;
 
 /// Växla mellan anpassad storlek och 100 % (en bildpixel = en skärmpixel).
 pub fn toggle_100(app: &mut EpoApp) {
@@ -39,7 +41,7 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
     };
     let img_area = Rect::from_min_max(
         full.min + Vec2::splat(6.0),
-        full.max - Vec2::new(6.0, CAPTION_H + 4.0),
+        full.max - Vec2::new(6.0, CAPTION_H + BUTTONS_H + 4.0),
     );
 
     // --- zoom och panorering
@@ -104,8 +106,15 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
         }
         _ => {
             let msg = match app.errors.get(&entry.path) {
-                Some(e) => format!("Kunde inte läsa bilden:\n{e}"),
-                None if entry.cloud => "☁ Laddas ner från molnet …".to_string(),
+                Some(e) => tr!(
+                    format!("Kunde inte läsa bilden:\n{e}"),
+                    format!("Could not read the image:\n{e}")
+                ),
+                None if entry.cloud => tr!(
+                    "☁ Laddas ner från molnet …",
+                    "☁ Downloading from the cloud …"
+                )
+                .to_string(),
                 None => "…".to_string(),
             };
             painter.text(
@@ -121,8 +130,8 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
     // --- bildtext under bilden
     let n = app.files().len();
     let mut text = caption(&entry.name, app.orig_size(&entry.path));
-    let cap_y =
-        (img_rect.bottom().min(img_area.bottom()) + 6.0).min(full.bottom() - CAPTION_H + 4.0);
+    let cap_y = (img_rect.bottom().min(img_area.bottom()) + 6.0)
+        .min(full.bottom() - CAPTION_H - BUTTONS_H + 4.0);
     let cap_pos = Pos2::new(full.center().x, cap_y);
     label(
         &painter,
@@ -164,7 +173,7 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
             &painter,
             left,
             app.last_deleted.as_deref(),
-            "⬅ DELETE",
+            &format!("⬅ DELETE  ({})", app.delete_count),
             RED,
             Align2::LEFT_BOTTOM,
         );
@@ -173,7 +182,7 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
             &painter,
             right,
             app.last_saved.as_deref(),
-            "SAVE ➡",
+            &format!("SAVE ➡  ({})", app.save_count),
             GREEN,
             Align2::RIGHT_BOTTOM,
         );
@@ -182,6 +191,50 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
     if app.cfg.show_info {
         info::show(app, &painter, full);
     }
+
+    if let Some(action) = buttons(ui, full) {
+        match action {
+            Btn::Delete => app.sort_current(Dest::Delete),
+            Btn::Prev => app.navigate(-1),
+            Btn::Next => app.navigate(1),
+            Btn::Save => app.sort_current(Dest::Save),
+        }
+    }
+}
+
+enum Btn {
+    Delete,
+    Prev,
+    Next,
+    Save,
+}
+
+/// Knappraden centrerat längst ner: samma sak som ⬅ ⬆ ⬇ ➡.
+fn buttons(ui: &mut egui::Ui, full: Rect) -> Option<Btn> {
+    let (w, h, gap) = (128.0, 32.0, 8.0);
+    let total = 4.0 * w + 3.0 * gap;
+    let y = full.bottom() - BUTTONS_H + (BUTTONS_H - h) / 2.0 - 2.0;
+    let x0 = full.center().x - total / 2.0;
+    let items = [
+        (Btn::Delete, tr!("⬅  Delete", "⬅  Delete"), Some(RED)),
+        (Btn::Prev, tr!("⬆  Föregående", "⬆  Previous"), None),
+        (Btn::Next, tr!("⬇  Nästa", "⬇  Next"), None),
+        (Btn::Save, tr!("Save  ➡", "Save  ➡"), Some(GREEN)),
+    ];
+    let mut clicked = None;
+    for (i, (action, text, color)) in items.into_iter().enumerate() {
+        let rect = Rect::from_min_size(Pos2::new(x0 + i as f32 * (w + gap), y), Vec2::new(w, h));
+        let mut b = egui::Button::new(egui::RichText::new(text).size(15.0).color(Color32::WHITE))
+            .corner_radius(5);
+        b = match color {
+            Some(c) => b.fill(c.gamma_multiply(0.35)).stroke(Stroke::new(1.0, c)),
+            None => b.fill(Color32::from_gray(32)),
+        };
+        if ui.put(rect, b).clicked() {
+            clicked = Some(action);
+        }
+    }
+    clicked
 }
 
 fn corner(
@@ -243,17 +296,23 @@ fn done_screen(app: &EpoApp, painter: &egui::Painter, area: Rect) {
     painter.text(
         c - Vec2::new(0.0, 20.0),
         Align2::CENTER_CENTER,
-        "✔ Klart! Alla bilder i mappen är sorterade.",
+        tr!(
+            "✔ Klart! Alla bilder i mappen är sorterade.",
+            "✔ Done! All images in the folder are sorted."
+        ),
         egui::FontId::proportional(24.0),
         GREEN,
     );
     painter.text(
         c + Vec2::new(0.0, 16.0),
         Align2::CENTER_CENTER,
-        format!(
-            "{} sorterade den här sessionen  ·  Ctrl+Z ångrar  ·  välj en ny mapp uppe till vänster",
-            app.stats.session_sorted
-        ),
+        {
+            let n = app.stats.session_sorted;
+            tr!(
+                format!("{n} sorterade den här sessionen  ·  Ctrl+Z ångrar  ·  välj en ny mapp uppe till vänster"),
+                format!("{n} sorted this session  ·  Ctrl+Z undoes  ·  choose a new folder top left")
+            )
+        },
         egui::FontId::proportional(14.0),
         DIM,
     );

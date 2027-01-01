@@ -31,9 +31,20 @@ cargo run --release -- --bench /tmp/testbilder
 | Scroll, `+`/`-`, dra | Zooma och panorera (full upplösning laddas vid behov) |
 | `Z` / dubbelklick | 100 % ↔ anpassad · `0`/`Esc` anpassa |
 | `C` | Jämför aktuell bild med senast sparade: klick/`←` `→` väljer, `B` sparar båda |
-| `G` | Rutnät: klick, Shift/Ctrl-klick, `Space`, `Ctrl+A`, sedan `S`/`D`/`1–9` |
+| `G` | Rutnät: klick markerar/avmarkerar, Shift-klick markerar ett intervall, `Space`, `Ctrl+A`, sedan `S`/`D`/`1–9` eller knapparna; `+`/`-` eller Ctrl+scroll ändrar storleken |
 | `I` / `T` | Visa/dölj EXIF-info / hörnminiatyrer |
 | `F11` / `F12` / `H` | Helskärm / prestanda-overlay / hjälp |
+
+I enbildsläget finns också knappar längst ner (Delete, Föregående, Nästa,
+Save). Vid hörnminiatyrerna och i inforutan visas hur många bilder som ligger
+i `save/` och `delete/`. Knappen 🗁 öppnar arbetsmappen i systemets filhanterare.
+
+## Språk
+
+Gränssnittet visas på svenska om datorns språk är svenska och annars på
+engelska. Du kan också välja språk under ⚙ Inställningar. Ett nytt språk läggs till
+genom att texterna översätts i `tr!`-anropen (se `src/i18n.rs`). Någon
+automatisk översättning finns inte.
 
 ## Hastighet
 

@@ -14,23 +14,28 @@ fn human_size(b: u64) -> String {
 
 pub fn show(app: &EpoApp, painter: &egui::Painter, area: Rect) {
     let Some(e) = app.current() else { return };
-    let mut rows: Vec<(&str, String)> =
-        vec![("Fil", e.name.clone()), ("Storlek", human_size(e.size))];
+    let mut rows: Vec<(&str, String)> = vec![
+        ("Save", app.save_count.to_string()),
+        ("Delete", app.delete_count.to_string()),
+        ("", String::new()),
+        (tr!("Fil", "File"), e.name.clone()),
+        (tr!("Storlek", "Size"), human_size(e.size)),
+    ];
     if let Some([w, h]) = app.orig_size(&e.path) {
         rows.push((
-            "Upplösning",
+            tr!("Upplösning", "Resolution"),
             format!("{w} × {h}  ({:.1} MP)", (w * h) as f64 / 1e6),
         ));
     }
     match app.exif.get(&e.path) {
         Some(x) if !x.is_empty() => {
             let fields = [
-                ("Datum", &x.date),
-                ("Kamera", &x.camera),
-                ("Objektiv", &x.lens),
-                ("Brännvidd", &x.focal),
-                ("Bländare", &x.aperture),
-                ("Slutartid", &x.exposure),
+                (tr!("Datum", "Date"), &x.date),
+                (tr!("Kamera", "Camera"), &x.camera),
+                (tr!("Objektiv", "Lens"), &x.lens),
+                (tr!("Brännvidd", "Focal length"), &x.focal),
+                (tr!("Bländare", "Aperture"), &x.aperture),
+                (tr!("Slutartid", "Shutter"), &x.exposure),
                 ("ISO", &x.iso),
             ];
             rows.extend(
@@ -39,15 +44,18 @@ pub fn show(app: &EpoApp, painter: &egui::Painter, area: Rect) {
                     .filter_map(|(k, v)| v.clone().map(|v| (k, v))),
             );
         }
-        Some(_) => rows.push(("EXIF", "saknas".into())),
+        Some(_) => rows.push(("EXIF", tr!("saknas", "none").into())),
         None => rows.push(("EXIF", "…".into())),
     }
     if e.cloud {
-        rows.push(("Moln", "online-only (laddas ner)".into()));
+        rows.push((
+            tr!("Moln", "Cloud"),
+            tr!("online-only (laddas ner)", "online-only (downloading)").into(),
+        ));
     }
 
     let font = FontId::proportional(13.0);
-    let key_w = 78.0;
+    let key_w = 92.0;
     let galleys: Vec<_> = rows
         .iter()
         .map(|(k, v)| {

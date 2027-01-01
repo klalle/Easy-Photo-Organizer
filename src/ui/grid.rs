@@ -1,23 +1,32 @@
 //! Rutnätsläget: många miniatyrer, flermarkering och sortering i klump.
+//! Miniatyrernas storlek ändras med reglaget, +/− eller Ctrl+scroll.
 
-use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Stroke, StrokeKind, Vec2};
+use eframe::egui::{
+    self, Align2, Color32, FontId, Rect, RichText, Sense, Stroke, StrokeKind, Vec2,
+};
 
-use crate::app::{BLUE, Dest, EpoApp};
+use crate::app::{BLUE, Dest, EpoApp, GREEN, RED};
+use crate::config::{GRID_CELL_MAX, GRID_CELL_MIN};
 use crate::loader::Kind;
 use crate::ui::{DIM, fit_rect, uv};
 
-/// Cellens storlek i punkter.
-pub const CELL: f32 = 190.0;
 const LABEL_H: f32 = 18.0;
 const GAP: f32 = 6.0;
 
 pub fn select_range(app: &mut EpoApp, a: usize, b: usize) {
     let (lo, hi) = (a.min(b), a.max(b));
-    let paths: Vec<_> = app.files()[lo..=hi.min(app.files().len() - 1)]
+    let hi = hi.min(app.files().len().saturating_sub(1));
+    let paths: Vec<_> = app.files()[lo..=hi]
         .iter()
         .map(|e| e.path.clone())
         .collect();
     app.grid.selected.extend(paths);
+}
+
+pub fn resize_cells(app: &mut EpoApp, factor: f32) {
+    app.cfg.grid_cell = (app.cfg.grid_cell * factor).clamp(GRID_CELL_MIN, GRID_CELL_MAX);
+    app.grid.scroll_to_focus = true;
+    app.cfg.save();
 }
 
 /// Sortera markerade bilder, eller den fokuserade om inget är markerat.
@@ -45,8 +54,99 @@ pub fn sort_selection(app: &mut EpoApp, dest: Dest) {
         app.grid.focus = first.unwrap_or(app.grid.focus).min(len.saturating_sub(1));
         app.grid.anchor = app.grid.focus;
         let name = app.dest_name(dest);
-        app.notify(format!("{n} bilder ➡ {name}/"));
+        app.notify(tr!(
+            format!("{n} bilder ➡ {name}/"),
+            format!("{n} images ➡ {name}/")
+        ));
     }
+}
+
+enum Tool {
+    Sort(Dest),
+    All,
+    None,
+}
+
+fn toolbar(app: &mut EpoApp, ui: &mut egui::Ui) -> Option<Tool> {
+    let mut action = None;
+    let sel = app.grid.selected.len();
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        let label = if sel == 0 {
+            tr!("Inget markerat".to_string(), "Nothing selected".to_string())
+        } else {
+            tr!(format!("{sel} markerade"), format!("{sel} selected"))
+        };
+        ui.label(RichText::new(label).strong().color(Color32::WHITE));
+        ui.add_space(8.0);
+        let colored = |text: &str, c: Color32| {
+            egui::Button::new(RichText::new(text).color(Color32::WHITE))
+                .fill(c.gamma_multiply(0.35))
+                .stroke(Stroke::new(1.0, c))
+        };
+        let enabled = sel > 0;
+        if ui
+            .add_enabled(
+                enabled,
+                colored(tr!("💾 Save markerade (S)", "💾 Save selected (S)"), GREEN),
+            )
+            .clicked()
+        {
+            action = Some(Tool::Sort(Dest::Save));
+        }
+        if ui
+            .add_enabled(
+                enabled,
+                colored(tr!("🗑 Delete markerade (D)", "🗑 Delete selected (D)"), RED),
+            )
+            .clicked()
+        {
+            action = Some(Tool::Sort(Dest::Delete));
+        }
+        ui.separator();
+        if ui
+            .button(tr!("Markera alla (Ctrl+A)", "Select all (Ctrl+A)"))
+            .clicked()
+        {
+            action = Some(Tool::All);
+        }
+        if ui
+            .add_enabled(
+                enabled,
+                egui::Button::new(tr!("Avmarkera (Esc)", "Clear (Esc)")),
+            )
+            .clicked()
+        {
+            action = Some(Tool::None);
+        }
+        ui.separator();
+        ui.label(RichText::new(tr!("Storlek", "Size")).color(DIM));
+        if ui.small_button("➖").clicked() {
+            resize_cells(app, 1.0 / 1.2);
+        }
+        let r = ui.add(
+            egui::Slider::new(&mut app.cfg.grid_cell, GRID_CELL_MIN..=GRID_CELL_MAX)
+                .show_value(false)
+                .logarithmic(true),
+        );
+        if r.changed() {
+            app.grid.scroll_to_focus = true;
+        }
+        if r.drag_stopped() || (r.changed() && !r.dragged()) {
+            app.cfg.save();
+        }
+        if ui.small_button("➕").clicked() {
+            resize_cells(app, 1.2);
+        }
+        ui.label(
+            RichText::new(tr!(
+                "  klick markerar · Shift-klick intervall · dubbelklick öppnar · G tillbaka",
+                "  click selects · Shift-click range · double-click opens · G back"
+            ))
+            .color(DIM),
+        );
+    });
+    action
 }
 
 pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
@@ -56,17 +156,37 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
         ui.painter().text(
             r.center(),
             Align2::CENTER_CENTER,
-            "Inga bilder kvar",
+            tr!("Inga bilder kvar", "No images left"),
             FontId::proportional(20.0),
             DIM,
         );
         return;
     }
+
+    ui.add_space(4.0);
+    match toolbar(app, ui) {
+        Some(Tool::Sort(d)) => return sort_selection(app, d),
+        Some(Tool::All) => {
+            app.grid.selected = app.files().iter().map(|e| e.path.clone()).collect();
+        }
+        Some(Tool::None) => app.grid.selected.clear(),
+        None => {}
+    }
+    ui.add_space(4.0);
+
+    // Ctrl+scroll (eller nyp) ändrar storleken.
+    let zoom = ui.input(|i| i.zoom_delta());
+    if (zoom - 1.0).abs() > 1e-3 && ui.rect_contains_pointer(ui.available_rect_before_wrap()) {
+        app.cfg.grid_cell = (app.cfg.grid_cell * zoom).clamp(GRID_CELL_MIN, GRID_CELL_MAX);
+        app.grid.scroll_to_focus = true;
+    }
+
+    let cell_w = app.cfg.grid_cell;
     let width = ui.available_width() - 12.0;
-    let cols = (((width + GAP) / (CELL + GAP)).floor() as usize).max(1);
+    let cols = (((width + GAP) / (cell_w + GAP)).floor() as usize).max(1);
     app.grid.cols = cols;
     let rows = n.div_ceil(cols);
-    let row_h = CELL + LABEL_H;
+    let row_h = cell_w + LABEL_H;
     let view_h = ui.available_height();
 
     let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
@@ -82,15 +202,6 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
     }
 
     let mut clicked: Option<(usize, bool)> = None;
-    let header = format!(
-        "{} markerade  ·  S/D/1–9 sorterar  ·  Shift/Ctrl-klick, Space, Ctrl+A  ·  Enter öppnar  ·  G tillbaka",
-        app.grid.selected.len()
-    );
-    ui.horizontal(|ui| {
-        ui.add_space(8.0);
-        ui.label(egui::RichText::new(header).color(DIM));
-    });
-
     ui.spacing_mut().item_spacing = Vec2::splat(GAP);
     area.show_rows(ui, row_h, rows, |ui, range| {
         app.grid.visible = (range.start * cols)..(range.end * cols).min(n);
@@ -103,9 +214,9 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
                         break;
                     }
                     let (rect, resp) =
-                        ui.allocate_exact_size(Vec2::new(CELL, row_h), Sense::click());
+                        ui.allocate_exact_size(Vec2::new(cell_w, row_h), Sense::click());
                     if ui.is_rect_visible(rect) {
-                        cell(app, ui.painter(), rect, i);
+                        cell(app, ui.painter(), rect, i, cell_w);
                     }
                     if resp.double_clicked() {
                         clicked = Some((i, true));
@@ -121,31 +232,34 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
         if double {
             return super::leave_grid(app, Some(i));
         }
-        let m = ui.input(|i| i.modifiers);
+        let shift = ui.input(|i| i.modifiers.shift);
         let p = app.files()[i].path.clone();
-        if m.shift {
+        if shift {
             select_range(app, app.grid.anchor, i);
-        } else if m.command {
+        } else {
+            // Ett vanligt klick växlar markeringen, så att man kan plocka ihop
+            // många bilder med bara musen.
             if !app.grid.selected.remove(&p) {
                 app.grid.selected.insert(p);
             }
-            app.grid.anchor = i;
-        } else {
-            app.grid.selected.clear();
-            app.grid.selected.insert(p);
             app.grid.anchor = i;
         }
         app.grid.focus = i;
     }
 }
 
-fn cell(app: &EpoApp, painter: &egui::Painter, rect: Rect, i: usize) {
+fn cell(app: &EpoApp, painter: &egui::Painter, rect: Rect, i: usize, cell_w: f32) {
     let e = &app.files()[i];
-    let img_box = Rect::from_min_size(rect.min, Vec2::splat(CELL));
+    let img_box = Rect::from_min_size(rect.min, Vec2::splat(cell_w));
     painter.rect_filled(img_box, 4, Color32::from_gray(18));
-    let tex = app
-        .tex(&e.path, Kind::Thumb)
-        .or_else(|| app.tex(&e.path, Kind::Screen));
+    // Stora celler: använd skärmversionen om den redan finns (skarpare).
+    let tex = if cell_w > 400.0 {
+        app.tex(&e.path, Kind::Screen)
+            .or_else(|| app.tex(&e.path, Kind::Thumb))
+    } else {
+        app.tex(&e.path, Kind::Thumb)
+            .or_else(|| app.tex(&e.path, Kind::Screen))
+    };
     match tex {
         Some(t) => {
             let r = fit_rect([t.size[0] as u32, t.size[1] as u32], img_box.shrink(4.0));
@@ -172,6 +286,13 @@ fn cell(app: &EpoApp, painter: &egui::Painter, rect: Rect, i: usize) {
     if selected {
         painter.rect_filled(img_box, 4, BLUE.gamma_multiply(0.25));
         painter.rect_stroke(img_box, 4, Stroke::new(3.0, BLUE), StrokeKind::Inside);
+        painter.text(
+            img_box.right_top() + Vec2::new(-8.0, 6.0),
+            Align2::RIGHT_TOP,
+            "✔",
+            FontId::proportional(18.0),
+            Color32::WHITE,
+        );
     }
     if i == app.grid.focus {
         painter.rect_stroke(
@@ -185,11 +306,11 @@ fn cell(app: &EpoApp, painter: &egui::Painter, rect: Rect, i: usize) {
         e.name.clone(),
         FontId::proportional(11.0),
         if selected { Color32::WHITE } else { DIM },
-        CELL,
+        cell_w,
     );
     let name_rect = Rect::from_min_size(
         img_box.left_bottom() + Vec2::new(2.0, 2.0),
-        Vec2::new(CELL - 4.0, LABEL_H),
+        Vec2::new(cell_w - 4.0, LABEL_H),
     );
     painter
         .with_clip_rect(name_rect)

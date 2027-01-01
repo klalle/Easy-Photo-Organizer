@@ -117,11 +117,16 @@ pub struct EpoApp {
     pub screen_target: [u32; 2],
     pending_target: Option<([u32; 2], Instant)>,
     pub max_texture_side: u32,
+    /// Fysiska pixlar per punkt (HiDPI).
+    pub ppp: f32,
     pub frame_no: u64,
 
     pub stats: Stats,
     pub last_saved: Option<PathBuf>,
     pub last_deleted: Option<PathBuf>,
+    /// Antal bilder i save/ och delete/ just nu.
+    pub save_count: i64,
+    pub delete_count: i64,
     pub hydrator: Option<Hydrator>,
     pub cloud_banner: bool,
 
@@ -138,6 +143,7 @@ impl EpoApp {
         let ctx = &cc.egui_ctx;
         crate::ui::setup_style(ctx);
         let cfg = Config::load();
+        crate::i18n::apply(cfg.language);
         let mut app = EpoApp {
             lib: None,
             history: History::default(),
@@ -158,10 +164,13 @@ impl EpoApp {
             screen_target: [1920, 1080],
             pending_target: None,
             max_texture_side: 8192,
+            ppp: 1.0,
             frame_no: 0,
             stats: Stats::default(),
             last_saved: None,
             last_deleted: None,
+            save_count: 0,
+            delete_count: 0,
             hydrator: None,
             cloud_banner: false,
             toast: None,
@@ -187,7 +196,10 @@ impl EpoApp {
         let lib = match Library::open(path) {
             Ok(l) => l,
             Err(e) => {
-                self.notify_err(format!("Kunde inte öppna {}: {e}", path.display()));
+                self.notify_err(tr!(
+                    format!("Kunde inte öppna {}: {e}", path.display()),
+                    format!("Could not open {}: {e}", path.display())
+                ));
                 return;
             }
         };
@@ -223,6 +235,8 @@ impl EpoApp {
                 .map(|c| lib.root.join(c)),
         );
         self.stats = Stats::new(lib.count_sorted(&dirs));
+        self.save_count = lib.count_sorted(&[lib.save_dir()]) as i64;
+        self.delete_count = lib.count_sorted(&[lib.delete_dir()]) as i64;
 
         let cloud = lib.files.iter().filter(|e| e.cloud).count();
         self.hydrator = (cloud > 0).then(|| {
@@ -243,7 +257,10 @@ impl EpoApp {
         self.lib = Some(lib);
         self.set_cursor(self.cursor);
         self.refresh_last();
-        self.notify(format!("{n} bilder att sortera"));
+        self.notify(tr!(
+            format!("{n} bilder att sortera"),
+            format!("{n} images to sort")
+        ));
     }
 
     fn save_session(&mut self) {
@@ -390,7 +407,10 @@ impl EpoApp {
     /// Flytta filerna till `dest` som en enda ångringsbar åtgärd. Returnerar antal flyttade.
     pub fn sort_paths(&mut self, paths: Vec<PathBuf>, dest: Dest) -> usize {
         let Some(dir) = self.dest_dir(dest) else {
-            self.notify_err("Ingen mapp är kopplad till den tangenten, se ⚙ Inställningar");
+            self.notify_err(tr!(
+                "Ingen mapp är kopplad till den tangenten, se ⚙ Inställningar",
+                "No folder is assigned to that key, see ⚙ Settings"
+            ));
             return 0;
         };
         let mut moves = Vec::new();
@@ -417,12 +437,16 @@ impl EpoApp {
             self.rekey(old, new);
         }
         if let Some(e) = errors.first() {
-            self.notify_err(format!("Kunde inte flytta {e}"));
+            self.notify_err(tr!(
+                format!("Kunde inte flytta {e}"),
+                format!("Could not move {e}")
+            ));
         }
         let n = moves.len();
         if n == 0 {
             return 0;
         }
+        self.count_moves(&moves, 1);
         self.history.push(Action {
             moves,
             sorted: n as u32,
@@ -438,9 +462,14 @@ impl EpoApp {
             return;
         };
         let Some(old) = self.last_saved.clone() else {
-            self.notify_err("Det finns ingen sparad bild att jämföra med ännu");
+            self.notify_err(tr!(
+                "Det finns ingen sparad bild att jämföra med ännu",
+                "There is no saved image to compare with yet"
+            ));
             return;
         };
+        // Efter ett val går vi alltid tillbaka till enbildsläget.
+        self.mode = Mode::Single;
         match pick {
             Pick::Left => {
                 self.sort_current(Dest::Delete);
@@ -458,7 +487,12 @@ impl EpoApp {
                 let source = lib.source.clone();
                 let new_cur = match source.move_into(&cur, &save) {
                     Ok(p) => p,
-                    Err(e) => return self.notify_err(format!("Kunde inte flytta: {e}")),
+                    Err(e) => {
+                        return self.notify_err(tr!(
+                            format!("Kunde inte flytta: {e}"),
+                            format!("Could not move: {e}")
+                        ));
+                    }
                 };
                 if let Some(i) = lib.index_of(&cur) {
                     lib.files.remove(i);
@@ -476,8 +510,12 @@ impl EpoApp {
                         });
                         self.rekey(&old, &new_old);
                     }
-                    Err(e) => self.notify_err(format!("Kunde inte flytta den gamla bilden: {e}")),
+                    Err(e) => self.notify_err(tr!(
+                        format!("Kunde inte flytta den gamla bilden: {e}"),
+                        format!("Could not move the previous image: {e}")
+                    )),
                 }
+                self.count_moves(&moves, 1);
                 self.history.push(Action { moves, sorted: 1 });
                 self.stats.record(1);
                 self.refresh_last();
@@ -488,9 +526,19 @@ impl EpoApp {
         }
     }
 
+    /// Uppdatera save/delete-räknarna för flyttarna (`sign` = -1 vid ångra).
+    fn count_moves(&mut self, moves: &[Move], sign: i64) {
+        let inside = |p: &Path, d: &str| p.parent() == Some(Path::new(d));
+        for m in moves {
+            let d = |dir| (inside(&m.to, dir) as i64 - inside(&m.from, dir) as i64) * sign;
+            self.save_count += d(crate::library::SAVE_DIR);
+            self.delete_count += d(crate::library::DELETE_DIR);
+        }
+    }
+
     pub fn undo(&mut self) {
         let Some(action) = self.history.pop() else {
-            self.notify("Inget att ångra");
+            self.notify(tr!("Inget att ångra", "Nothing to undo"));
             return;
         };
         let root = self.lib.as_ref().unwrap().root.clone();
@@ -515,6 +563,7 @@ impl EpoApp {
             }
         }
         self.stats.record(-(action.sorted as i64));
+        self.count_moves(&action.moves, -1);
         if let Some(i) = restored {
             self.cursor = i;
             self.grid.focus = i;
@@ -525,8 +574,11 @@ impl EpoApp {
         self.refresh_last();
         self.session_dirty = true;
         match failed {
-            Some(f) => self.notify_err(format!("Kunde inte ångra {f}")),
-            None => self.notify("Ångrat"),
+            Some(f) => self.notify_err(tr!(
+                format!("Kunde inte ångra {f}"),
+                format!("Could not undo {f}")
+            )),
+            None => self.notify(tr!("Ångrat", "Undone")),
         }
     }
 
@@ -589,6 +641,7 @@ impl EpoApp {
             self.pending_target = None;
         }
         self.max_texture_side = ctx.input(|i| i.max_texture_side) as u32;
+        self.ppp = ppp;
     }
 
     /// Ta emot färdigavkodade bilder och ladda upp dem till GPU:n, inom en tidsbudget.
@@ -669,7 +722,8 @@ impl EpoApp {
         let Some(lib) = &self.lib else { return };
         let source = lib.source.clone();
         let st = self.screen_target;
-        let thumb_px = (crate::ui::grid::CELL * 1.5).ceil() as u32; // räcker även för HiDPI
+        // Miniatyrerna avkodas i exakt den storlek rutnätet visar dem i.
+        let thumb_px = ((self.cfg.grid_cell * self.ppp).ceil() as u32).max(64);
         let mut jobs: Vec<Job> = Vec::new();
         let mut keep_screen: HashSet<PathBuf> = HashSet::new();
         let mut keep_full: HashSet<PathBuf> = HashSet::new();
@@ -680,7 +734,15 @@ impl EpoApp {
             }
             let ok = match app.tex.get(&(path.to_path_buf(), kind)) {
                 None => false,
-                Some(t) => kind != Kind::Screen || app.screen_ok(t),
+                Some(t) => match kind {
+                    Kind::Screen => app.screen_ok(t),
+                    // Räcker den här miniatyren för nuvarande cellstorlek?
+                    Kind::Thumb => {
+                        let f = fit(t.orig[0], t.orig[1], [thumb_px, thumb_px]);
+                        t.size[0].max(t.size[1]) as f32 >= f[0].max(f[1]) as f32 * 0.8
+                    }
+                    Kind::Full => true,
+                },
             };
             if !ok {
                 let target = match kind {
@@ -751,18 +813,31 @@ impl EpoApp {
             Kind::Full => keep_full.contains(p),
             Kind::Thumb => t.last_used.get() + 600 > self.frame_no || self.mode == Mode::Grid,
         });
-        // Rutnätet: begränsa antalet miniatyrer.
-        let thumbs = self.tex.keys().filter(|(_, k)| *k == Kind::Thumb).count();
-        if thumbs > 3000 {
-            let mut v: Vec<(u64, Key)> = self
+        // Rutnätet: begränsa miniatyrernas minne (de kan vara stora vid inzoomat rutnät).
+        const THUMB_BUDGET: usize = 600 << 20;
+        let bytes = |t: &Tex| t.size[0] * t.size[1] * 4;
+        let total: usize = self
+            .tex
+            .iter()
+            .filter(|((_, k), _)| *k == Kind::Thumb)
+            .map(|(_, t)| bytes(t))
+            .sum();
+        if total > THUMB_BUDGET {
+            let mut v: Vec<(u64, usize, Key)> = self
                 .tex
                 .iter()
                 .filter(|((_, k), _)| *k == Kind::Thumb)
-                .map(|(k, t)| (t.last_used.get(), k.clone()))
+                .map(|(k, t)| (t.last_used.get(), bytes(t), k.clone()))
                 .collect();
-            v.sort_by_key(|(u, _)| *u);
-            for (_, k) in v.into_iter().take(thumbs - 2000) {
+            v.sort_by_key(|(u, _, _)| *u);
+            let mut over = total - THUMB_BUDGET * 3 / 4;
+            for (used, b, k) in v {
+                // Släpp aldrig det som visas just nu.
+                if over == 0 || used >= self.frame_no {
+                    break;
+                }
                 self.tex.remove(&k);
+                over = over.saturating_sub(b);
             }
         }
         self.want_full = None;

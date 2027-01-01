@@ -40,7 +40,7 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
         &painter,
         lrect,
         &old,
-        "SENAST SPARAD   ⬅ behåll denna",
+        tr!("SENAST SPARAD   ⬅ behåll denna", "LAST SAVED   ⬅ keep this"),
         lresp.hovered(),
     );
     side(
@@ -48,7 +48,7 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
         &painter,
         rrect,
         &cur,
-        "AKTUELL   ➡ behåll denna",
+        tr!("AKTUELL   ➡ behåll denna", "CURRENT   ➡ keep this"),
         rresp.hovered(),
     );
 
@@ -56,7 +56,10 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
         &painter,
         Pos2::new(full.center().x, full.bottom() - 8.0),
         Align2::CENTER_BOTTOM,
-        "Klick / ⬅ ➡: spara den valda, den andra går till delete   ·   B: spara båda   ·   ⬆⬇ bläddra   ·   C / Esc: tillbaka",
+        tr!(
+            "Klick / ⬅ ➡: spara den valda, den andra går till delete   ·   B: spara båda   ·   ⬆⬇ bläddra   ·   C / Esc: tillbaka",
+            "Click / ⬅ ➡: save the chosen one, the other goes to delete   ·   B: save both   ·   ⬆⬇ browse   ·   C / Esc: back"
+        ),
         13.0,
         DIM,
     );

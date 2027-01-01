@@ -18,8 +18,14 @@ pub struct Config {
     pub corner_size: f32,
     pub show_info: bool,
     pub show_corners: bool,
+    /// Rutnätets cellstorlek i punkter.
+    pub grid_cell: f32,
+    pub language: crate::i18n::LangSetting,
     pub last_folder: Option<PathBuf>,
 }
+
+pub const GRID_CELL_MIN: f32 = 100.0;
+pub const GRID_CELL_MAX: f32 = 640.0;
 
 impl Default for Config {
     fn default() -> Self {
@@ -30,6 +36,8 @@ impl Default for Config {
             corner_size: 0.22,
             show_info: true,
             show_corners: true,
+            grid_cell: 190.0,
+            language: Default::default(),
             last_folder: None,
         }
     }
