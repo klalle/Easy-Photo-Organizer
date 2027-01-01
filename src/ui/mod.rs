@@ -491,7 +491,7 @@ fn welcome(app: &mut EpoApp, ui: &mut egui::Ui) {
     ui.vertical_centered(|ui| {
         ui.add_space(ui.available_height() * 0.35);
         ui.label(
-            RichText::new(tr!("epo – bildsorterare", "epo – image sorter"))
+            RichText::new("Easy Photo Organizer")
                 .size(28.0)
                 .color(Color32::WHITE),
         );

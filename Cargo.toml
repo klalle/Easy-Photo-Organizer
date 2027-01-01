@@ -2,7 +2,7 @@
 name = "epo_rust"
 version = "0.1.0"
 edition = "2024"
-description = "Extremt snabb bildsorterare: save / delete / kategorier"
+description = "Easy Photo Organizer – extremely fast photo sorting into save / delete / categories"
 license = "MIT"
 
 [dependencies]

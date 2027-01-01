@@ -1,4 +1,4 @@
-//! epo – extremt snabb bildsorterare.
+//! Easy Photo Organizer (epo) – extremt snabb bildsorterare.
 //!
 //! Användning:
 //!   epo_rust [MAPP]                     starta (valfritt direkt i en mapp)
@@ -45,7 +45,7 @@ fn main() -> eframe::Result {
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("epo – bildsorterare")
+            .with_title("Easy Photo Organizer")
             .with_inner_size([1600.0, 1000.0])
             .with_min_inner_size([640.0, 400.0]),
         ..Default::default()

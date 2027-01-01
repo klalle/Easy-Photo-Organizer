@@ -1,4 +1,6 @@
-# epo – extremt snabb bildsorterare
+# Easy Photo Organizer (epo)
+
+Extremt snabb bildsorterare – *an extremely fast photo sorter*.
 
 Gå igenom stora bildmappar med ett tangenttryck per bild. Bilderna flyttas till
 undermapparna `save/` och `delete/` (plus valfria kategorimappar 1–9) i
