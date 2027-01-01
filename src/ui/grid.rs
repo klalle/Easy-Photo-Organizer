@@ -179,9 +179,10 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
         app.grid.scroll_to_focus = true;
     }
 
-    let cell_w = app.cfg.grid_cell;
-    let width = ui.available_width() - 12.0;
-    let cols = (((width + GAP) / (cell_w + GAP)).floor() as usize).max(1);
+    let width = ui.available_width() - 12.0 - 6.0;
+    let cols = (((width + GAP) / (app.cfg.grid_cell + GAP)).floor() as usize).max(1);
+    // Fördela överbliven bredd på cellerna, så att raden fyller hela fönstret.
+    let cell_w = ((width - GAP * (cols - 1) as f32) / cols as f32).max(GRID_CELL_MIN);
     app.grid.cols = cols;
     let rows = n.div_ceil(cols);
     let row_h = cell_w + LABEL_H;

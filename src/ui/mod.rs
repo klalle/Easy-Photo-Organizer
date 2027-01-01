@@ -426,7 +426,7 @@ fn top_bar(app: &mut EpoApp, ui: &mut egui::Ui) {
                     ));
                 }
                 if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                    let p = std::path::PathBuf::from(app.path_input.trim());
+                    let p = crate::config::expand_path(&app.path_input);
                     app.open_folder(&p, &ctx);
                 }
                 if app.lib.is_some() {

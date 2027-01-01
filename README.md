@@ -15,6 +15,42 @@ same name, which you can get from the
 [Microsoft Store](https://apps.microsoft.com/detail/9nsmb0r66pbb).
 The new version is cross-platform (Windows, Linux, macOS) and built for speed.
 
+![Single view](docs/screenshots/single-en.jpg)
+
+## Features
+
+- **Instant.** Images are decoded at screen resolution on all CPU cores and
+  preloaded ahead of you, so the next image is already on screen when you press
+  the key. Full resolution is loaded only when you zoom in.
+- **One key per image.** `→` saves, `←` deletes, `1`–`9` sends to your own
+  category folders. Files are moved right away, and every step can be undone
+  with `Ctrl+Z`, even after a restart.
+- **Always see what you just did.** The last deleted image is shown bottom left
+  and the last saved one bottom right, with the number of files in each folder.
+- **EXIF at a glance:** date, camera, lens, focal length, aperture, shutter
+  speed and ISO. Zoom and pan to check sharpness (`Z` = 100 %).
+- **Fullscreen** (`F11`) hides everything except the image and the buttons.
+- **Cloud folders:** online-only Dropbox, Google Drive and iCloud files are
+  downloaded ahead of you.
+- Remembers where you were. English or Swedish, following the system language.
+
+### Three views
+
+**Single** (above) is the default view: one image at a time, sorted with the
+arrow keys or the buttons under the image.
+
+**Compare** (`C`) shows the last saved image next to the current one. Click the
+one you want to keep; the other goes to `delete/`. `B` keeps both. Useful for
+picking the best of several similar shots.
+
+![Compare view](docs/screenshots/compare-en.jpg)
+
+**Grid** (`G`) shows thumbnails that you can make as large as you like
+(`+`/`−`, `Ctrl`+scroll or the slider). Select with click, `Shift`+click or
+`Ctrl+A` and save or delete the whole selection at once.
+
+![Grid view](docs/screenshots/grid-en.jpg)
+
 ## Installation
 
 Ready-made builds are on the **[Releases](https://github.com/klalle/Easy-Photo-Organizer/releases/latest)** page.

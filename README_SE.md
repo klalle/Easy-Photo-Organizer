@@ -15,6 +15,42 @@ med samma namn, som finns att ladda ner från
 [Microsoft Store](https://apps.microsoft.com/detail/9nsmb0r66pbb).
 Den nya versionen fungerar på flera plattformar (Windows, Linux, macOS) och är byggd för hastighet.
 
+![Enbildsläget](docs/screenshots/single-sv.jpg)
+
+## Funktioner
+
+- **Direkt.** Bilderna avkodas i skärmupplösning på alla processorkärnor och
+  förladdas före dig, så nästa bild visas redan när du trycker. Full upplösning
+  laddas bara när du zoomar in.
+- **En tangent per bild.** `→` sparar, `←` raderar och `1`–`9` skickar till
+  egna kategorimappar. Filerna flyttas direkt, och varje steg kan ångras med
+  `Ctrl+Z`, även efter en omstart.
+- **Du ser alltid vad du just gjorde.** Senast raderade bild visas nere till
+  vänster och senast sparade nere till höger, med antalet filer i varje mapp.
+- **EXIF direkt:** datum, kamera, objektiv, brännvidd, bländare, slutartid och
+  ISO. Zooma och panorera för att kolla skärpan (`Z` = 100 %).
+- **Helskärm** (`F11`) döljer allt utom bilden och knapparna.
+- **Molnmappar:** filer som bara finns online i Dropbox, Google Drive och
+  iCloud laddas ner i förväg.
+- Kommer ihåg var du var. Svenska eller engelska efter systemets språk.
+
+### Tre visningslägen
+
+**Enkel** (ovan) är standardläget: en bild i taget, som du sorterar med
+piltangenterna eller knapparna under bilden.
+
+**Jämför** (`C`) visar senast sparade bild bredvid den aktuella. Klicka på den
+du vill behålla, så hamnar den andra i `delete/`. `B` behåller båda. Bra när du
+ska välja den bästa av flera liknande bilder.
+
+![Jämförelseläget](docs/screenshots/compare-sv.jpg)
+
+**Rutnät** (`G`) visar miniatyrer som du kan göra så stora du vill (`+`/`−`,
+`Ctrl`+scroll eller reglaget). Markera med klick, `Shift`+klick eller `Ctrl+A`
+och spara eller radera hela markeringen på en gång.
+
+![Rutnätsläget](docs/screenshots/grid-sv.jpg)
+
 ## Installation
 
 Färdiga program finns under **[Releases](https://github.com/klalle/Easy-Photo-Organizer/releases/latest)**.

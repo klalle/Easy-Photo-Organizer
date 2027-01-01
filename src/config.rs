@@ -121,3 +121,53 @@ fn fnv1a(bytes: &[u8]) -> u64 {
         (h ^ *b as u64).wrapping_mul(0x100_0000_01b3)
     })
 }
+
+fn home() -> Option<PathBuf> {
+    let h = directories::BaseDirs::new()?.home_dir().to_path_buf();
+    Some(h.canonicalize().unwrap_or(h))
+}
+
+/// Visa sökvägar under hemkatalogen som `~/…` (inte på Windows).
+pub fn pretty_path(p: &Path) -> String {
+    if !cfg!(windows)
+        && let Some(h) = home()
+        && let Ok(rest) = p.strip_prefix(&h)
+    {
+        return if rest.as_os_str().is_empty() {
+            "~".into()
+        } else {
+            format!("~/{}", rest.display())
+        };
+    }
+    p.display().to_string()
+}
+
+/// Tolka `~` och `~/…` som hemkatalogen.
+pub fn expand_path(s: &str) -> PathBuf {
+    let s = s.trim();
+    if let Some(h) = home() {
+        if s == "~" {
+            return h;
+        }
+        if let Some(rest) = s.strip_prefix("~/").or_else(|| s.strip_prefix("~\\")) {
+            return h.join(rest);
+        }
+    }
+    PathBuf::from(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tilde_roundtrip() {
+        let Some(h) = home() else { return };
+        let p = h.join("Bilder").join("semester");
+        if !cfg!(windows) {
+            assert_eq!(pretty_path(&p), "~/Bilder/semester");
+        }
+        assert_eq!(expand_path("~/Bilder/semester"), p);
+        assert_eq!(expand_path("/tmp/x"), PathBuf::from("/tmp/x"));
+    }
+}

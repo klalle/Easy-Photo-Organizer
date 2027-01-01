@@ -256,7 +256,7 @@ impl EpoApp {
         });
         self.cloud_banner = cloud > 0;
 
-        self.path_input = lib.root.display().to_string();
+        self.path_input = config::pretty_path(&lib.root);
         self.cfg.last_folder = Some(lib.root.clone());
         self.cfg.save();
         let n = lib.files.len();
