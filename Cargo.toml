@@ -1,6 +1,6 @@
 [package]
 name = "epo_rust"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Easy Photo Organizer – extremely fast photo sorting into save / delete / categories"
 license = "MIT"
