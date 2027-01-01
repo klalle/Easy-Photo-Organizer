@@ -1,0 +1,43 @@
+name: Release
+
+# Bygger native binärer och lägger upp dem som en GitHub-release.
+# Startas av en tagg (t.ex. `git tag v0.1.0 && git push --tags`) eller manuellt.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tagg för releasen (t.ex. v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    # Äldre Ubuntu ger en äldre glibc, så att binären fungerar på fler distributioner.
+    runs-on: ubuntu-22.04
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release
+      - run: cargo build --release
+      - name: Packa
+        run: |
+          NAME=epo-${TAG}-linux-x86_64
+          mkdir -p dist/$NAME
+          cp target/release/epo_rust dist/$NAME/epo
+          cp README.md dist/$NAME/
+          tar -C dist -czf dist/$NAME.tar.gz $NAME
+          (cd dist && sha256sum $NAME.tar.gz > $NAME.tar.gz.sha256)
+      - name: Publicera release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "epo $TAG" --generate-notes --target "$GITHUB_SHA"
+          gh release upload "$TAG" dist/*.tar.gz dist/*.sha256 --clobber
