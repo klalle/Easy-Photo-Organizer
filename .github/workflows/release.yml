@@ -28,7 +28,7 @@ jobs:
     # Äldre Ubuntu ger en äldre glibc, så att binären fungerar på fler distributioner.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release
@@ -41,7 +41,7 @@ jobs:
           cp assets/epo.desktop README.md README_SE.md dist/$NAME/
           tar -C dist -czf dist/$NAME.tar.gz $NAME
           (cd dist && sha256sum $NAME.tar.gz > $NAME.tar.gz.sha256)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: dist/*.tar.gz*
@@ -49,7 +49,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release
@@ -63,7 +63,7 @@ jobs:
           Compress-Archive -Path dist/$name -DestinationPath dist/$name.zip
           $hash = (Get-FileHash dist/$name.zip -Algorithm SHA256).Hash.ToLower()
           "$hash  $name.zip" | Out-File -Encoding ascii -NoNewline dist/$name.zip.sha256
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: dist/*.zip*
@@ -71,7 +71,7 @@ jobs:
   macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
@@ -121,7 +121,7 @@ jobs:
           cp README.md README_SE.md dist/
           (cd dist && ditto -c -k --keepParent "Easy Photo Organizer.app" $NAME.zip \
             && shasum -a 256 $NAME.zip > $NAME.zip.sha256)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos
           path: dist/*.zip*
@@ -130,7 +130,7 @@ jobs:
     needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
