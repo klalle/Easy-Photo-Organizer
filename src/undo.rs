@@ -23,6 +23,9 @@ pub struct Action {
     /// Kopior som åtgärden skapade (albumläget). Ångra tar bort dem.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub copies: Vec<PathBuf>,
+    /// Ändringar i storyboards (filmläget). Ångra gör dem baklänges.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub boards: Vec<crate::film::Edit>,
 }
 
 #[derive(Serialize, Deserialize)]

@@ -92,6 +92,21 @@ and videos are not shown in the image modes.
   (it stays in the folder). Tick "Don't ask again" to always do the same. `F`
   and `D` also work directly, without the question. `Ctrl+Z` moves it back.
 - `G` shows all videos in a grid. Move the mouse across a video to skim through it.
+
+**Storyboards** are the films you are making, stacked under the filmstrip:
+
+- `I` and `O` mark the start and end of a piece (shown in gold in the
+  filmstrip). Without a mark the whole video is used.
+- `1`–`9` put the piece into storyboard 1–9. A new storyboard asks for a name,
+  which becomes the file name of the film. Press several numbers to put the
+  same piece into several films, and `Enter` to use the latest one again.
+- Pieces already taken from a video show as coloured lines in its filmstrip,
+  and the question when you move on then suggests **Done**.
+- `T` gives the chosen piece a title. Drag pieces to reorder them (also into
+  another storyboard), `Delete` removes one, and a double-click shows it in
+  its video. Right-click for more.
+- Storyboards are saved per folder, follow the videos when they move to
+  `done/`, and `Ctrl+Z` undoes every change.
 - iPhone HDR videos are shown with correct colours, and portrait videos stay
   upright.
 
@@ -101,9 +116,8 @@ first time you open film mode. Nothing else on the computer is changed.
 
 ![Film mode](docs/screenshots/film-en.jpg)
 
-*Coming next:* pick clips from the videos into one or more storyboards, and
-export them in the background as finished MP4 films with soft transitions,
-dates and titles.
+*Coming next:* export the storyboards in the background as finished MP4 films
+with soft transitions, dates and titles.
 
 ## Installation
 
@@ -175,7 +189,7 @@ cargo run --release -- --bench /tmp/testimages
 | `G` | Grid: click toggles selection, Shift-click selects a range, `Space`, `Ctrl+A`, then `S`/`D`/`1–9` or the buttons; `+`/`-` or Ctrl+scroll changes the size |
 | `I` / `T` | Show/hide EXIF info / corner thumbnails |
 | `K` | Album mode on/off: `→` copies into the chosen album, `0`–`9` switch album, `←` does nothing |
-| `V` | Film mode on/off: `Space`/`K` play/pause, `←` `→` seek (`Shift`: one frame), `J`/`L` back 5 s/faster, `↓` `↑` next/previous video, `F`/`D` to `done/`/`delete/`, `M` mute, `G` grid |
+| `V` | Film mode on/off: `Space`/`K` play/pause, `←` `→` seek (`Shift`: one frame), `J`/`L` back 5 s/faster, `↓` `↑` next/previous video, `F`/`D` to `done/`/`delete/`, `M` mute, `G` grid; `I`/`O` mark, `1`–`9` put into a storyboard, `Enter` latest, `T` title, `Delete` remove piece |
 | `F11` / ⛶ | Fullscreen without the top bar (`Esc` leaves) |
 | `F12` / `H` | Performance overlay / help |
 

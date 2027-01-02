@@ -1,6 +1,7 @@
 //! Ritning och tangenter. `EpoApp::ui` körs varje bildruta.
 
 pub mod album;
+pub mod boards;
 pub mod compare;
 pub mod film;
 pub mod grid;
@@ -103,7 +104,7 @@ fn key_events(ctx: &egui::Context) -> Vec<(Key, Modifiers, bool)> {
     })
 }
 
-fn digit(k: Key) -> Option<usize> {
+pub(crate) fn digit(k: Key) -> Option<usize> {
     use Key::*;
     [Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9]
         .iter()
@@ -866,6 +867,26 @@ const SHORTCUTS: &[(&str, &str, &str)] = &[
     ),
     ("  M", "  Ljud av/på", "  Sound off/on"),
     (
+        "  I  /  O",
+        "  Markera början / slut på en bit (Esc tar bort)",
+        "  Mark the start / end of a piece (Esc clears)",
+    ),
+    (
+        "  1 – 9",
+        "  Lägg biten (eller hela videon) i storyboard 1–9",
+        "  Put the piece (or the whole video) into storyboard 1–9",
+    ),
+    (
+        "  Enter  /  T",
+        "  Lägg i senaste storyboard / titel på biten",
+        "  Put into the latest storyboard / title the piece",
+    ),
+    (
+        "  Delete, dra, dubbelklick",
+        "  Ta bort vald bit, flytta, visa i videon",
+        "  Remove the chosen piece, move, show in the video",
+    ),
+    (
         "  G",
         "  Rutnät: alla videor, hovra för att skumma",
         "  Grid: all videos, hover to skim",
@@ -903,8 +924,9 @@ valda albumet (en undermapp), originalet ligger kvar och inget raderas. \
 0–9 byter mellan upp till tio album.
 • Filmläget (V) går igenom mappens videor på samma sätt, en i taget i \
 inspelningsordning, med spelare och filmremsa. När du går vidare väljer du om \
-videon ska till done/, delete/ eller ligga kvar. Kräver ffmpeg, som epo kan \
-ladda ner åt dig.
+videon ska till done/, delete/ eller ligga kvar. Markera bitar med I och O \
+och lägg dem med 1–9 i upp till nio storyboards, som blir filmer. Samma bit \
+kan ligga i flera. Kräver ffmpeg, som epo kan ladda ner åt dig.
 • Bilderna förladdas och avkodas i skärmupplösning för att bläddringen ska gå \
 omedelbart. Full upplösning laddas bara när du zoomar in.
 • Molnmappar (Dropbox, Google Drive, iCloud) fungerar: filer som bara finns \
@@ -928,8 +950,9 @@ album (a subfolder), the original stays and nothing is deleted. 0–9 switch \
 between up to ten albums.
 • Film mode (V) goes through the folder's videos the same way, one at a time \
 in recording order, with a player and a filmstrip. When you move on you choose \
-whether the video goes to done/, delete/ or stays. Needs ffmpeg, which epo can \
-download for you.
+whether the video goes to done/, delete/ or stays. Mark pieces with I and O \
+and put them with 1–9 into up to nine storyboards, which become films. The same \
+piece can go into several. Needs ffmpeg, which epo can download for you.
 • Images are preloaded and decoded at screen resolution so browsing is \
 instant. Full resolution is only loaded when you zoom in.
 • Cloud folders (Dropbox, Google Drive, iCloud) work: cloud-only files are fetched ahead of time.";

@@ -42,6 +42,7 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
     }
     request_strips(app);
     prompt_window(app, &ctx);
+    super::boards::windows(app, &ctx);
 }
 
 // ----------------------------------------------------------------------
@@ -175,35 +176,44 @@ fn receive_strips(app: &mut EpoApp, ctx: &egui::Context) {
 
 /// Beställ remsor: det som syns först, sedan de närmaste videorna.
 fn request_strips(app: &mut EpoApp) {
-    let Some(lib) = &app.lib else { return };
-    let n = lib.files.len();
-    let mut order: Vec<usize> = Vec::new();
-    if app.mode == Mode::Grid {
-        order.extend(app.film.grid_visible.iter().copied());
-    }
-    let c = app.cursor as i64;
-    for d in [0, 1, -1, 2, 3, -2, 4, 5] {
-        let i = c + d;
-        if i >= 0 && (i as usize) < n {
-            order.push(i as usize);
-        }
-    }
     let mut jobs = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for i in order {
-        let e = &lib.files[i];
-        if e.cloud || !seen.insert(i) {
-            continue;
+    {
+        let Some(lib) = &app.lib else { return };
+        let n = lib.files.len();
+        let mut order: Vec<usize> = Vec::new();
+        if app.mode == Mode::Grid {
+            order.extend(app.film.grid_visible.iter().copied());
         }
-        if app.film.strips.contains_key(&e.path) || app.film.strip_errors.contains_key(&e.path) {
-            continue;
+        let c = app.cursor as i64;
+        for d in [0, 1, -1, 2, 3, -2, 4, 5] {
+            let i = c + d;
+            if i >= 0 && (i as usize) < n {
+                order.push(i as usize);
+            }
         }
-        let dur = lib
-            .video_info
-            .get(&e.path)
-            .map(|v| v.duration)
-            .unwrap_or(10.0);
-        jobs.push((e.path.clone(), dur));
+        let mut seen = std::collections::HashSet::new();
+        for i in order {
+            let e = &lib.files[i];
+            if e.cloud || !seen.insert(i) {
+                continue;
+            }
+            if app.film.strips.contains_key(&e.path) || app.film.strip_errors.contains_key(&e.path)
+            {
+                continue;
+            }
+            let dur = lib
+                .video_info
+                .get(&e.path)
+                .map(|v| v.duration)
+                .unwrap_or(10.0);
+            jobs.push((e.path.clone(), dur));
+        }
+    }
+    // Sedan källvideorna till bitarna i storyboards.
+    for j in super::boards::strip_jobs(app) {
+        if !jobs.iter().any(|(p, _)| *p == j.0) {
+            jobs.push(j);
+        }
     }
     if let Some(l) = &app.film.loader {
         l.request(jobs);
@@ -211,7 +221,7 @@ fn request_strips(app: &mut EpoApp) {
 }
 
 /// Del av en remsbild (uv) som visar bild nummer `i`, utan svarta kanter.
-fn strip_uv(s: &StripTex, i: usize, aspect: f32) -> Rect {
+pub(super) fn strip_uv(s: &StripTex, i: usize, aspect: f32) -> Rect {
     let n = s.times.len().max(1) as f32;
     let (cw, ch) = if aspect >= 1.0 {
         (1.0, 1.0 / aspect)
@@ -227,7 +237,7 @@ fn strip_uv(s: &StripTex, i: usize, aspect: f32) -> Rect {
 }
 
 /// Den bild i remsan som ligger närmast tiden `t`.
-fn strip_index(s: &StripTex, t: f64) -> usize {
+pub(super) fn strip_index(s: &StripTex, t: f64) -> usize {
     s.times
         .iter()
         .enumerate()
@@ -239,7 +249,7 @@ fn strip_index(s: &StripTex, t: f64) -> usize {
 // ----------------------------------------------------------------------
 // En video i taget
 
-fn info_of(app: &mut EpoApp, path: &Path) -> Option<VideoInfo> {
+pub(super) fn info_of(app: &mut EpoApp, path: &Path) -> Option<VideoInfo> {
     let lib = app.lib.as_mut()?;
     if let Some(i) = lib.video_info.get(path) {
         return Some(i.clone());
@@ -257,11 +267,18 @@ fn sync_player(app: &mut EpoApp, max: [u32; 2]) {
     let ff = app.ffmpeg.clone().unwrap();
     if app.film.player.as_ref().is_none_or(|p| p.path != cur.0) {
         let pre = app.film.preload.take();
+        let start = match app.film.pending_seek.take() {
+            Some((p, t)) if p == cur.0 => t,
+            _ => 0.0,
+        };
         let mut p = match pre {
             Some(p) if p.path == cur.0 => Some(p),
-            _ => info_of(app, &cur.0).map(|i| Player::new(&ff, &cur.0, i, max, 0.0)),
+            _ => info_of(app, &cur.0).map(|i| Player::new(&ff, &cur.0, i, max, start)),
         };
         if let Some(p) = &mut p {
+            if start > 0.0 && p.time() != start {
+                p.seek(start);
+            }
             p.activate();
             if app.cfg.video_autoplay {
                 p.set_playing(true);
@@ -271,8 +288,7 @@ fn sync_player(app: &mut EpoApp, max: [u32; 2]) {
         app.film.scrub = None;
     }
     // Förladda nästa video i den riktning man går.
-    let next =
-        app.cursor as i64 + app.direction.signum().max(1) * if app.direction < 0 { -1 } else { 1 };
+    let next = app.cursor as i64 + if app.direction < 0 { -1 } else { 1 };
     let next = app
         .files()
         .get(next.max(0) as usize)
@@ -287,7 +303,7 @@ fn sync_player(app: &mut EpoApp, max: [u32; 2]) {
     }
 }
 
-fn fmt_time(t: f64) -> String {
+pub(super) fn fmt_time(t: f64) -> String {
     let s = t.max(0.0).floor() as u64;
     if s >= 3600 {
         format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
@@ -319,9 +335,10 @@ fn single(app: &mut EpoApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let full = ui.max_rect();
     let ppp = ctx.pixels_per_point();
+    let boards_h = super::boards::panel_height(app, full.height());
     let video_area = Rect::from_min_max(
         full.min,
-        Pos2::new(full.max.x, full.max.y - STRIP_H - BAR_H - 26.0),
+        Pos2::new(full.max.x, full.max.y - STRIP_H - BAR_H - 26.0 - boards_h),
     );
     let max = [
         ((video_area.width() * ppp) as u32).clamp(320, 1920),
@@ -479,6 +496,13 @@ fn single(app: &mut EpoApp, ui: &mut egui::Ui) {
     );
     filmstrip(app, ui, strip_rect, &entry.path, aspect);
 
+    // Storyboards.
+    let boards_rect = Rect::from_min_max(
+        Pos2::new(full.min.x + 10.0, strip_rect.max.y + 10.0),
+        Pos2::new(full.max.x - 10.0, full.max.y - BAR_H),
+    );
+    super::boards::panel(app, ui, boards_rect);
+
     // Knapparna.
     let bar = Rect::from_min_max(Pos2::new(full.min.x, full.max.y - BAR_H), full.max);
     buttons(app, ui, bar);
@@ -528,6 +552,7 @@ fn filmstrip(app: &mut EpoApp, ui: &mut egui::Ui, rect: Rect, path: &Path, aspec
             RED,
         );
     }
+    super::boards::strip_overlay(app, &painter, rect, path, dur);
     if dur <= 0.0 {
         return;
     }
@@ -920,10 +945,12 @@ fn open_prompt(app: &mut EpoApp, path: PathBuf, target: Target) {
     if let Some(p) = &mut app.film.player {
         p.set_playing(false);
     }
+    // Har man tagit bitar ur videon är man nog klar med den.
+    let used = app.film.boards.uses(&app.rel_path(&path));
     app.film.prompt = Some(LeavePrompt {
         path,
         target,
-        default: Leave::Keep,
+        default: if used { Leave::Done } else { Leave::Keep },
         remember: false,
     });
 }
@@ -1163,7 +1190,20 @@ pub fn keys(app: &mut EpoApp, _ctx: &egui::Context, key: Key, m: Modifiers, repe
         Key::Home if !repeat => go(app, Target::Index(0)),
         Key::End if !repeat => go(app, Target::Index(app.files().len().saturating_sub(1))),
         Key::F if !repeat => move_current(app, Leave::Done, Target::Step(1)),
-        Key::D | Key::Delete if !repeat => move_current(app, Leave::Delete, Target::Step(1)),
+        Key::D if !repeat => move_current(app, Leave::Delete, Target::Step(1)),
+        Key::Delete if !repeat => {
+            super::boards::remove_selected(app);
+        }
+        Key::I if !repeat => super::boards::set_mark(app, true),
+        Key::O if !repeat => super::boards::set_mark(app, false),
+        Key::Enter if !repeat => super::boards::add_to_last(app),
+        Key::T if !repeat => super::boards::title_selected(app),
+        Key::Escape => {
+            super::boards::clear_marks(app);
+        }
+        k if !repeat && super::digit(k).is_some() => {
+            super::boards::add_selection(app, super::digit(k).unwrap());
+        }
         Key::G if !repeat => {
             app.film.grid_focus = app.cursor;
             app.film.grid_scroll_to_focus = true;

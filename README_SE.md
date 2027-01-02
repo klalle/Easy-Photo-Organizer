@@ -95,6 +95,21 @@ videorna visas inte i bildlägena.
   flyttar tillbaka.
 - `G` visar alla videor i ett rutnät. För musen över en video för att skumma
   igenom den.
+
+**Storyboards** är filmerna du gör, staplade under filmremsan:
+
+- `I` och `O` markerar början och slut på en bit (visas i guld i filmremsan).
+  Utan markering används hela videon.
+- `1`–`9` lägger biten i storyboard 1–9. En ny storyboard får ett namn, som
+  blir filmens filnamn. Tryck flera siffror för att lägga samma bit i flera
+  filmer, och `Enter` för att använda den senaste igen.
+- Bitar som redan tagits ur en video syns som färgade streck i dess filmremsa,
+  och frågan när du går vidare föreslår då **Färdig**.
+- `T` ger den valda biten en titel. Dra bitarna för att byta ordning (även till
+  en annan storyboard), `Delete` tar bort en, och dubbelklick visar den i sin
+  video. Högerklicka för mer.
+- Storyboards sparas per mapp, följer med videorna när de flyttas till
+  `done/`, och `Ctrl+Z` ångrar varje ändring.
 - iPhones HDR-videor visas med rätt färger, och stående videor står upp.
 
 Filmläget behöver det fria programmet [ffmpeg](https://ffmpeg.org). Finns det
@@ -103,9 +118,8 @@ första gången du öppnar filmläget. Inget annat på datorn ändras.
 
 ![Filmläget](docs/screenshots/film-sv.jpg)
 
-*Nästa steg:* plocka klipp ur videorna till en eller flera storyboards och
-exportera dem i bakgrunden som färdiga MP4-filmer med mjuka övergångar, datum
-och titlar.
+*Nästa steg:* exportera storyboards i bakgrunden som färdiga MP4-filmer med
+mjuka övergångar, datum och titlar.
 
 ## Installation
 
@@ -177,7 +191,7 @@ cargo run --release -- --bench /tmp/testbilder
 | `G` | Rutnät: klick markerar/avmarkerar, Shift-klick markerar ett intervall, `Space`, `Ctrl+A`, sedan `S`/`D`/`1–9` eller knapparna; `+`/`-` eller Ctrl+scroll ändrar storleken |
 | `I` / `T` | Visa/dölj EXIF-info / hörnminiatyrer |
 | `K` | Albumläge på/av: `→` kopierar till valt album, `0`–`9` byter album, `←` gör ingenting |
-| `V` | Filmläge på/av: `Mellanslag`/`K` spela/paus, `←` `→` spola (`Shift`: en bildruta), `J`/`L` 5 s bakåt/snabbare, `↓` `↑` nästa/föregående video, `F`/`D` till `done/`/`delete/`, `M` ljud av, `G` rutnät |
+| `V` | Filmläge på/av: `Mellanslag`/`K` spela/paus, `←` `→` spola (`Shift`: en bildruta), `J`/`L` 5 s bakåt/snabbare, `↓` `↑` nästa/föregående video, `F`/`D` till `done/`/`delete/`, `M` ljud av, `G` rutnät; `I`/`O` markera, `1`–`9` lägg i storyboard, `Enter` senaste, `T` titel, `Delete` ta bort bit |
 | `F11` / ⛶ | Helskärm utan toppfält (`Esc` lämnar) |
 | `F12` / `H` | Prestanda-overlay / hjälp |
 

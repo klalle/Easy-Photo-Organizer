@@ -307,6 +307,11 @@ impl EpoApp {
         self.mode = Mode::Single;
         self.cursor = 0;
         self.film = crate::film::FilmState::default();
+        if let Some(json) = &self.session_path {
+            let p = json.with_extension("film.json");
+            self.film.boards = crate::film::Boards::load(&p);
+            self.film.boards_path = Some(p);
+        }
 
         let last = match lib.media {
             Media::Images => self.session_last_image.clone(),
@@ -387,6 +392,32 @@ impl EpoApp {
         if let Some(root) = self.lib.as_ref().map(|l| l.root.clone()) {
             self.load_library(root, ctx);
         }
+    }
+
+    /// Gör ändringar i storyboards som en enda ångringsbar åtgärd.
+    pub fn board_edits(&mut self, edits: Vec<crate::film::Edit>) {
+        if edits.is_empty() {
+            return;
+        }
+        for e in &edits {
+            self.film.boards.apply(e);
+        }
+        self.history.push(Action {
+            boards: edits,
+            ..Default::default()
+        });
+        self.save_boards();
+    }
+
+    pub fn save_boards(&self) {
+        if let Some(p) = &self.film.boards_path {
+            self.film.boards.save(p);
+        }
+    }
+
+    /// Sökväg relativt arbetsmappen (som storyboards lagrar källorna).
+    pub fn rel_path(&self, p: &Path) -> PathBuf {
+        self.rel(p)
     }
 
     pub fn album_mode(&self) -> bool {
@@ -525,6 +556,13 @@ impl EpoApp {
     /// En fil har bytt sökväg: flytta med allt vi vet om den, så att t.ex.
     /// hörnminiatyren kan visas direkt utan ny avkodning.
     fn rekey(&mut self, old: &Path, new: &Path) {
+        // Bitar i storyboards följer med videon.
+        if self.lib.is_some() {
+            let (o, n) = (self.rel(old), self.rel(new));
+            if self.film.boards.rekey(&o, &n) {
+                self.save_boards();
+            }
+        }
         for kind in [Kind::Screen, Kind::Thumb, Kind::Full] {
             if let Some(t) = self.tex.remove(&(old.to_path_buf(), kind)) {
                 self.tex.insert((new.to_path_buf(), kind), t);
@@ -919,6 +957,14 @@ impl EpoApp {
                 }
                 Err(e) => failed = Some(format!("{}: {e}", to.display())),
             }
+        }
+        // Storyboards (filmläget).
+        if !action.boards.is_empty() {
+            for e in action.boards.iter().rev() {
+                self.film.boards.revert(e);
+            }
+            self.film.selected = None;
+            self.save_boards();
         }
         // Kopior (albumläget): ta bort dem och visa originalet igen.
         for c in action.copies.iter().rev() {
