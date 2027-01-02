@@ -87,7 +87,7 @@ fn toolbar(app: &mut EpoApp, ui: &mut egui::Ui) -> Option<Tool> {
                 .stroke(Stroke::new(1.0, c))
         };
         let enabled = sel > 0;
-        if app.album.enabled {
+        if app.album_mode() {
             let name = app.dest_name(Dest::Save);
             let r = ui.add_enabled(
                 enabled,
@@ -328,7 +328,7 @@ fn cell(app: &EpoApp, painter: &egui::Painter, rect: Rect, i: usize, cell_w: f32
             Color32::WHITE,
         );
     }
-    if app.album.enabled && app.in_album(&e.name, app.album.active) {
+    if app.album_mode() && app.in_album(&e.name, app.album.active) {
         // Finns redan i det aktiva albumet.
         let r = Rect::from_min_size(
             img_box.left_top() + Vec2::new(6.0, 6.0),

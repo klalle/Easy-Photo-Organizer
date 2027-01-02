@@ -130,7 +130,7 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
     // --- bildtext under bilden
     let n = app.files().len();
     let mut text = caption(&entry.name, app.orig_size(&entry.path));
-    if app.album.enabled {
+    if app.album_mode() {
         let inside: Vec<&str> = (0..crate::config::ALBUM_SLOTS)
             .filter(|&i| app.in_album(&entry.name, i))
             .filter_map(|i| app.album.name(i))
@@ -166,7 +166,7 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
     );
 
     // --- hörnminiatyrer
-    if app.cfg.show_corners && app.album.enabled {
+    if app.cfg.show_corners && app.album_mode() {
         let w = full.width() * app.cfg.corner_size;
         let h = full.height() * app.cfg.corner_size * 1.2;
         let right = Rect::from_min_size(
@@ -221,11 +221,11 @@ pub fn show(app: &mut EpoApp, ui: &mut egui::Ui) {
     if app.cfg.show_info {
         info::show(app, &painter, full);
     }
-    if app.album.enabled {
+    if app.album_mode() {
         crate::ui::album::list(app, ui, full);
     }
 
-    let copy = app.album.enabled.then(|| {
+    let copy = app.album_mode().then(|| {
         let name = app.dest_name(Dest::Save);
         if app.in_album(&entry.name, app.album.active) {
             tr!(format!("✔  Finns i {name}"), format!("✔  In {name}"))

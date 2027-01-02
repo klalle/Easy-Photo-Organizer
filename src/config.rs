@@ -24,6 +24,12 @@ pub struct Config {
     pub last_folder: Option<PathBuf>,
     /// Albumläget: gå till nästa bild efter att en bild kopierats.
     pub album_advance: bool,
+    /// Filmläget: visa iPhones korta Live Photo-klipp.
+    pub show_live_photos: bool,
+    /// Filmläget: starta uppspelningen direkt när en video visas.
+    pub video_autoplay: bool,
+    /// Filmläget: "fråga inte igen" – gör alltid så här när man går vidare.
+    pub video_leave: Option<Leave>,
 }
 
 pub const GRID_CELL_MIN: f32 = 100.0;
@@ -42,6 +48,9 @@ impl Default for Config {
             language: Default::default(),
             last_folder: None,
             album_advance: true,
+            show_live_photos: false,
+            video_autoplay: true,
+            video_leave: None,
         }
     }
 }
@@ -95,6 +104,40 @@ pub struct Session {
     pub last_name: Option<String>,
     #[serde(default)]
     pub album: AlbumState,
+    /// Arbetsläge. Saknas i äldre sessioner: då gäller `album.enabled`.
+    #[serde(default)]
+    pub work: Option<Work>,
+    /// Aktuell video i filmläget.
+    #[serde(default)]
+    pub last_video: Option<String>,
+}
+
+/// Vad man gör i mappen: sorterar bilder, plockar album eller klipper film.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Work {
+    #[default]
+    Sort,
+    Album,
+    Film,
+}
+
+impl Work {
+    pub fn media(self) -> crate::library::Media {
+        match self {
+            Work::Film => crate::library::Media::Videos,
+            _ => crate::library::Media::Images,
+        }
+    }
+}
+
+/// Vad som händer med en video när man går vidare till nästa i filmläget.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Leave {
+    Done,
+    Delete,
+    Keep,
 }
 
 /// Antal albumplatser (tangenterna 0–9).
@@ -155,7 +198,7 @@ fn write_atomic(path: &Path, s: &str) {
 }
 
 /// Stabil hash (std:s hash kan ändras mellan Rust-versioner).
-fn fnv1a(bytes: &[u8]) -> u64 {
+pub fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
         (h ^ *b as u64).wrapping_mul(0x100_0000_01b3)
     })
@@ -198,6 +241,24 @@ pub fn expand_path(s: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_sessions_keep_album_mode() {
+        // v0.3 sparade bara album.enabled; det ska tolkas som albumläget.
+        let old = r#"{"root":"/x","last_name":"a.jpg","album":{"enabled":true,"names":["album","","","","","","","","",""],"active":0}}"#;
+        let s: Session = serde_json::from_str(old).unwrap();
+        assert!(s.work.is_none() && s.album.enabled);
+        let new = serde_json::to_string(&Session {
+            work: Some(Work::Film),
+            last_video: Some("v.mp4".into()),
+            ..s
+        })
+        .unwrap();
+        assert!(new.contains(r#""work":"film""#), "{new}");
+        let back: Session = serde_json::from_str(&new).unwrap();
+        assert_eq!(back.work, Some(Work::Film));
+        assert_eq!(back.last_video.as_deref(), Some("v.mp4"));
+    }
 
     #[test]
     fn tilde_roundtrip() {

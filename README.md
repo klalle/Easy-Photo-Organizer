@@ -34,6 +34,9 @@ The new version is cross-platform (Windows, Linux, macOS) and built for speed.
   downloaded ahead of you.
 - **Album mode** (`K`) for after the sorting: copy the keepers into up to ten
   albums or projects without moving the originals.
+- **Film mode** (`V`) for the phone videos: go through every video in the
+  folder with a player and a filmstrip, and send each one to `done/` or
+  `delete/`, or keep it.
 - Remembers where you were. English or Swedish, following the system language.
 
 ### Three views
@@ -71,6 +74,36 @@ bar):
   renaming an album renames its folder too.
 
 ![Album mode](docs/screenshots/album-en.jpg)
+
+### Film mode
+
+Phones fill up with short video clips. Press `V` (or **🎬 Film** in the top bar)
+to go through the videos in the folder. Images are not shown in this mode,
+and videos are not shown in the image modes.
+
+- The videos come one at a time in **recording order**, so clips from several
+  phones end up in the right order. iPhone Live Photo clips (a short `.MOV`
+  next to an image with the same name) are hidden (this can be changed in ⚙).
+- Under the player is a **filmstrip**: click or drag in it to jump anywhere in
+  the video. `Space` plays and pauses, `←`/`→` skip one second (`Shift`: one
+  frame), `J` goes back 5 s, `L` plays faster (1×, 1.5×, 2×) and `M` mutes.
+- `↓` goes to the next video and first asks where the current one should go:
+  **`F` Done** (to `done/`), **`D` Delete** (to `delete/`) or **`B` Keep**
+  (it stays in the folder). Tick "Don't ask again" to always do the same. `F`
+  and `D` also work directly, without the question. `Ctrl+Z` moves it back.
+- `G` shows all videos in a grid. Move the mouse across a video to skim through it.
+- iPhone HDR videos are shown with correct colours, and portrait videos stay
+  upright.
+
+Film mode needs the free program [ffmpeg](https://ffmpeg.org). If it is not
+installed, epo offers to download it (~70–100 MB) into its own data folder the
+first time you open film mode. Nothing else on the computer is changed.
+
+![Film mode](docs/screenshots/film-en.jpg)
+
+*Coming next:* pick clips from the videos into one or more storyboards, and
+export them in the background as finished MP4 films with soft transitions,
+dates and titles.
 
 ## Installation
 
@@ -118,6 +151,8 @@ Requires glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later).
 cargo run --release -- /path/to/photos     # or start without arguments and choose a folder
 ```
 
+On Linux the sound output needs the ALSA headers: `sudo apt install libasound2-dev`.
+
 Test images and benchmark:
 
 ```sh
@@ -140,6 +175,7 @@ cargo run --release -- --bench /tmp/testimages
 | `G` | Grid: click toggles selection, Shift-click selects a range, `Space`, `Ctrl+A`, then `S`/`D`/`1–9` or the buttons; `+`/`-` or Ctrl+scroll changes the size |
 | `I` / `T` | Show/hide EXIF info / corner thumbnails |
 | `K` | Album mode on/off: `→` copies into the chosen album, `0`–`9` switch album, `←` does nothing |
+| `V` | Film mode on/off: `Space`/`K` play/pause, `←` `→` seek (`Shift`: one frame), `J`/`L` back 5 s/faster, `↓` `↑` next/previous video, `F`/`D` to `done/`/`delete/`, `M` mute, `G` grid |
 | `F11` / ⛶ | Fullscreen without the top bar (`Esc` leaves) |
 | `F12` / `H` | Performance overlay / help |
 
@@ -177,4 +213,6 @@ button fetches the whole folder. To keep the folder local permanently, mark it
 
 Settings and sessions (undo log and position) are stored in the OS config and
 data directories (`~/.config/epo_rust`, `~/.local/share/epo_rust` on Linux).
-Nothing is written to the photo folder except the subfolders.
+Nothing is written to the photo folder except the subfolders. Downloaded ffmpeg
+goes into the data directory, and filmstrips are cached in the OS cache
+directory (`~/.cache/epo_rust` on Linux).

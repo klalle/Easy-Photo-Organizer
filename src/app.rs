@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Color32, TextureHandle, TextureOptions, Vec2};
 
 use crate::cloud::Hydrator;
-use crate::config::{self, ALBUM_SLOTS, AlbumState, Config, Session};
-use crate::library::{Entry, Library};
+use crate::config::{self, ALBUM_SLOTS, AlbumState, Config, Session, Work};
+use crate::library::{Entry, Library, Media};
 use crate::loader::{Job, Key, Kind, Loader, fit};
 use crate::meta::ExifInfo;
 use crate::stats::Stats;
@@ -28,6 +28,8 @@ pub enum Mode {
 pub enum Dest {
     Save,
     Delete,
+    /// Filmläget: videor man är klar med.
+    Done,
     Category(usize),
 }
 
@@ -130,8 +132,19 @@ pub struct EpoApp {
     pub hydrator: Option<Hydrator>,
     pub cloud_banner: bool,
 
-    /// Albumläget: ➡ kopierar till det aktiva albumet i stället för att sortera.
+    /// Sortera, album eller film (sparas per mapp).
+    pub work: Work,
+    session_last_image: Option<String>,
+    session_last_video: Option<String>,
+    /// Albumen (albumläget: ➡ kopierar till det aktiva albumet).
     pub album: AlbumState,
+    /// Filmläget.
+    pub film: crate::film::FilmState,
+    /// ffmpeg-programmet, om det finns.
+    pub ffmpeg: Option<PathBuf>,
+    pub ffmpeg_download: Option<crate::video::Download>,
+    /// Antal videor i done/.
+    pub done_count: i64,
     /// Filnamnen i varje albummapp just nu.
     pub album_members: [HashSet<String>; ALBUM_SLOTS],
     /// Namnet ett album hade när man började redigera det (för att byta namn på mappen).
@@ -191,7 +204,14 @@ impl EpoApp {
             delete_count: 0,
             hydrator: None,
             cloud_banner: false,
+            work: Work::Sort,
+            session_last_image: None,
+            session_last_video: None,
             album: AlbumState::default(),
+            film: crate::film::FilmState::default(),
+            ffmpeg: None,
+            ffmpeg_download: None,
+            done_count: 0,
             album_members: Default::default(),
             album_rename_from: None,
             last_copied: None,
@@ -220,14 +240,62 @@ impl EpoApp {
 
     pub fn open_folder(&mut self, path: &Path, ctx: &egui::Context) {
         self.save_session();
-        let lib = match Library::open(path) {
-            Ok(l) => l,
+        let root = match path.canonicalize() {
+            Ok(r) if r.is_dir() => r,
+            Ok(_) => {
+                return self.notify_err(tr!(
+                    format!("{} är ingen mapp", path.display()),
+                    format!("{} is not a folder", path.display())
+                ));
+            }
             Err(e) => {
-                self.notify_err(tr!(
+                return self.notify_err(tr!(
                     format!("Kunde inte öppna {}: {e}", path.display()),
                     format!("Could not open {}: {e}", path.display())
                 ));
-                return;
+            }
+        };
+        let (history, session) = match config::session_paths(&root) {
+            Some((log, json)) => {
+                let s = Session::load(&json);
+                self.session_path = Some(json);
+                (History::load(log), s)
+            }
+            None => {
+                self.session_path = None;
+                (History::default(), Session::default())
+            }
+        };
+        self.history = history;
+        self.work = session.work.unwrap_or(if session.album.enabled {
+            Work::Album
+        } else {
+            Work::Sort
+        });
+        self.album = session.album;
+        self.album.active = self.album.active.min(ALBUM_SLOTS - 1);
+        self.session_last_image = session.last_name;
+        self.session_last_video = session.last_video;
+        self.load_library(root, ctx);
+    }
+
+    /// (Om)läs arbetsmappen för nuvarande arbetsläge (bilder eller videor).
+    fn load_library(&mut self, root: PathBuf, ctx: &egui::Context) {
+        if self.work == Work::Film && self.ffmpeg.is_none() {
+            self.ffmpeg = crate::video::locate();
+        }
+        let lib = match Library::open(
+            &root,
+            self.work.media(),
+            self.ffmpeg.as_deref(),
+            self.cfg.show_live_photos,
+        ) {
+            Ok(l) => l,
+            Err(e) => {
+                return self.notify_err(tr!(
+                    format!("Kunde inte öppna {}: {e}", root.display()),
+                    format!("Could not open {}: {e}", root.display())
+                ));
             }
         };
         self.tex.clear();
@@ -238,26 +306,30 @@ impl EpoApp {
         self.view = View::default();
         self.mode = Mode::Single;
         self.cursor = 0;
+        self.film = crate::film::FilmState::default();
 
-        let (history, session) = match config::session_paths(&lib.root) {
-            Some((log, json)) => {
-                let s = Session::load(&json);
-                self.session_path = Some(json);
-                (History::load(log), s)
-            }
-            None => (History::default(), Session::default()),
+        let last = match lib.media {
+            Media::Images => self.session_last_image.clone(),
+            Media::Videos => self.session_last_video.clone(),
         };
-        self.history = history;
-        self.album = session.album;
-        self.album.active = self.album.active.min(ALBUM_SLOTS - 1);
-        if let Some(name) = session.last_name {
-            // Fortsätt där du slutade (eller på bilden som kommer efter den).
+        if let Some(name) = last {
+            // Fortsätt där du slutade (eller på filen som kommer efter den).
             self.cursor = lib
                 .files
-                .partition_point(|e| crate::library::natural_cmp(&e.name, &name).is_lt());
+                .iter()
+                .position(|e| e.name == name)
+                .unwrap_or_else(|| {
+                    if lib.media == Media::Images {
+                        lib.files.partition_point(|e| {
+                            crate::library::natural_cmp(&e.name, &name).is_lt()
+                        })
+                    } else {
+                        0
+                    }
+                });
         }
 
-        let mut dirs = vec![lib.save_dir(), lib.delete_dir()];
+        let mut dirs = vec![lib.save_dir(), lib.delete_dir(), lib.done_dir()];
         dirs.extend(
             (0..9)
                 .filter_map(|i| self.cfg.category(i))
@@ -267,6 +339,7 @@ impl EpoApp {
         self.album_members = album_members(&lib.root, &self.album);
         self.save_count = lib.count_sorted(&[lib.save_dir()]) as i64;
         self.delete_count = lib.count_sorted(&[lib.delete_dir()]) as i64;
+        self.done_count = lib.count_sorted(&[lib.done_dir()]) as i64;
 
         let cloud = lib.files.iter().filter(|e| e.cloud).count();
         self.hydrator = (cloud > 0).then(|| {
@@ -284,18 +357,77 @@ impl EpoApp {
         self.cfg.last_folder = Some(lib.root.clone());
         self.cfg.save();
         let n = lib.files.len();
+        let live = lib.hidden_live_photos;
         self.lib = Some(lib);
         self.set_cursor(self.cursor);
         self.refresh_last();
-        if self.album.enabled {
-            self.notify(tr!(
+        match self.work {
+            Work::Album => self.notify(tr!(
                 format!("Albumläge: {n} bilder att gå igenom"),
                 format!("Album mode: {n} images to go through")
-            ));
-        } else {
-            self.notify(tr!(
+            )),
+            Work::Sort => self.notify(tr!(
                 format!("{n} bilder att sortera"),
                 format!("{n} images to sort")
+            )),
+            Work::Film if live > 0 => self.notify(tr!(
+                format!("Filmläge: {n} videor ({live} Live Photo-klipp dolda)"),
+                format!("Film mode: {n} videos ({live} Live Photo clips hidden)")
+            )),
+            Work::Film => self.notify(tr!(
+                format!("Filmläge: {n} videor"),
+                format!("Film mode: {n} videos")
+            )),
+        }
+    }
+
+    /// Läs om arbetsmappen (t.ex. när en inställning för listningen ändrats).
+    pub fn reload(&mut self, ctx: &egui::Context) {
+        self.save_session();
+        if let Some(root) = self.lib.as_ref().map(|l| l.root.clone()) {
+            self.load_library(root, ctx);
+        }
+    }
+
+    pub fn album_mode(&self) -> bool {
+        self.work == Work::Album
+    }
+
+    pub fn film_mode(&self) -> bool {
+        self.work == Work::Film
+    }
+
+    /// Byt arbetsläge. Mellan bilder och videor läses mappen om.
+    pub fn set_work(&mut self, work: Work, ctx: &egui::Context) {
+        if work == self.work {
+            return;
+        }
+        let reload = work.media() != self.work.media();
+        self.save_session();
+        let old = self.work;
+        self.work = work;
+        self.session_dirty = true;
+        if self.mode == Mode::Compare {
+            self.mode = Mode::Single;
+        }
+        if reload {
+            if let Some(root) = self.lib.as_ref().map(|l| l.root.clone()) {
+                self.load_library(root, ctx);
+            }
+            self.save_session();
+            return;
+        }
+        if work == Work::Album {
+            self.recount_albums();
+            let name = self.dest_name(Dest::Save);
+            self.notify(tr!(
+                format!("Albumläge: ➡ kopierar till {name}/, 0–9 byter album"),
+                format!("Album mode: ➡ copies to {name}/, 0–9 switches album")
+            ));
+        } else if old == Work::Album {
+            self.notify(tr!(
+                "Sorteringsläge: ➡ save, ⬅ delete",
+                "Sorting mode: ➡ save, ⬅ delete"
             ));
         }
     }
@@ -304,10 +436,19 @@ impl EpoApp {
         let (Some(lib), Some(path)) = (&self.lib, &self.session_path) else {
             return;
         };
+        let current = lib.files.get(self.cursor).map(|e| e.name.clone());
+        match lib.media {
+            Media::Images => self.session_last_image = current,
+            Media::Videos => self.session_last_video = current,
+        }
+        let mut album = self.album.clone();
+        album.enabled = self.work == Work::Album;
         let s = Session {
             root: lib.root.clone(),
-            last_name: lib.files.get(self.cursor).map(|e| e.name.clone()),
-            album: self.album.clone(),
+            last_name: self.session_last_image.clone(),
+            album,
+            work: Some(self.work),
+            last_video: self.session_last_video.clone(),
         };
         s.save(path);
         self.session_dirty = false;
@@ -357,17 +498,19 @@ impl EpoApp {
         match dest {
             Dest::Save => Some(lib.save_dir()),
             Dest::Delete => Some(lib.delete_dir()),
+            Dest::Done => Some(lib.done_dir()),
             Dest::Category(i) => self.cfg.category(i).map(|c| lib.root.join(c)),
         }
     }
 
     pub fn dest_name(&self, dest: Dest) -> String {
         match dest {
-            Dest::Save if self.album.enabled => {
+            Dest::Save if self.album_mode() => {
                 self.album.name(self.album.active).unwrap_or("?").into()
             }
             Dest::Save => "save".into(),
             Dest::Delete => "delete".into(),
+            Dest::Done => "done".into(),
             Dest::Category(i) => self.cfg.category(i).unwrap_or("?").to_string(),
         }
     }
@@ -405,8 +548,14 @@ impl EpoApp {
             self.last_deleted = None;
             return;
         };
-        self.last_saved = self.history.last_into(&lib.root, &lib.save_dir());
-        self.last_deleted = self.history.last_into(&lib.root, &lib.delete_dir());
+        // Hörnen visar bara filer av samma sort som listan (bilder eller videor).
+        let m = lib.media;
+        self.last_saved = self
+            .history
+            .last_into_where(&lib.root, &lib.save_dir(), |p| m.matches(p));
+        self.last_deleted = self
+            .history
+            .last_into_where(&lib.root, &lib.delete_dir(), |p| m.matches(p));
         self.last_copied = self
             .album
             .name(self.album.active)
@@ -443,7 +592,7 @@ impl EpoApp {
             return;
         };
         self.direction = 1;
-        if self.album.enabled {
+        if self.album_mode() {
             // Bilden ligger kvar i listan, så vi går själva vidare till nästa.
             if dest == Dest::Save && self.copy_paths(vec![p]) > 0 && self.cfg.album_advance {
                 self.navigate(1);
@@ -461,7 +610,7 @@ impl EpoApp {
     /// Flytta filerna till `dest` som en enda ångringsbar åtgärd. Returnerar antal flyttade.
     /// I albumläget kopieras de i stället till det aktiva albumet.
     pub fn sort_paths(&mut self, paths: Vec<PathBuf>, dest: Dest) -> usize {
-        if self.album.enabled {
+        if self.album_mode() {
             if dest == Dest::Save {
                 return self.copy_paths(paths);
             }
@@ -572,30 +721,6 @@ impl EpoApp {
         }
         self.session_dirty = true;
         self.recount_albums();
-    }
-
-    pub fn set_album_mode(&mut self, on: bool) {
-        if self.album.enabled == on {
-            return;
-        }
-        self.album.enabled = on;
-        self.session_dirty = true;
-        if on {
-            if self.mode == Mode::Compare {
-                self.mode = Mode::Single;
-            }
-            self.recount_albums();
-            let name = self.dest_name(Dest::Save);
-            self.notify(tr!(
-                format!("Albumläge: ➡ kopierar till {name}/, 0–9 byter album"),
-                format!("Album mode: ➡ copies to {name}/, 0–9 switches album")
-            ));
-        } else {
-            self.notify(tr!(
-                "Sorteringsläge: ➡ save, ⬅ delete",
-                "Sorting mode: ➡ save, ⬅ delete"
-            ));
-        }
     }
 
     /// Tangent 0–9 i albumläget: välj album (eller namnge en tom plats).
@@ -765,6 +890,7 @@ impl EpoApp {
             let d = |dir| (inside(&m.to, dir) as i64 - inside(&m.from, dir) as i64) * sign;
             self.save_count += d(crate::library::SAVE_DIR);
             self.delete_count += d(crate::library::DELETE_DIR);
+            self.done_count += d(crate::library::DONE_DIR);
         }
     }
 
@@ -787,7 +913,7 @@ impl EpoApp {
                     {
                         let lib = self.lib.as_mut().unwrap();
                         if lib.index_of(&e.path).is_none() {
-                            restored = Some(lib.insert_sorted(e));
+                            restored = lib.insert_sorted(e);
                         }
                     }
                 }
@@ -972,6 +1098,10 @@ impl EpoApp {
     /// och släpp texturer som inte längre behövs.
     pub fn schedule(&mut self) {
         let Some(lib) = &self.lib else { return };
+        if lib.media != Media::Images {
+            // Filmläget har egna remsor och en egen spelare.
+            return;
+        }
         let source = lib.source.clone();
         let st = self.screen_target;
         // Miniatyrerna avkodas i exakt den storlek rutnätet visar dem i.
@@ -1018,7 +1148,7 @@ impl EpoApp {
             self.cursor
         };
         let order = self.prefetch_order(center);
-        let corners: Vec<PathBuf> = if self.album.enabled {
+        let corners: Vec<PathBuf> = if self.album_mode() {
             vec![self.last_copied.clone()]
         } else {
             vec![self.last_saved.clone(), self.last_deleted.clone()]

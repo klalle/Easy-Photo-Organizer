@@ -34,6 +34,9 @@ Den nya versionen fungerar på flera plattformar (Windows, Linux, macOS) och är
   iCloud laddas ner i förväg.
 - **Albumläge** (`K`) för när sorteringen är klar: kopiera de bästa bilderna
   till upp till tio album eller projekt utan att flytta originalen.
+- **Filmläge** (`V`) för mobilens videor: gå igenom alla videor i mappen med
+  spelare och filmremsa, och skicka var och en till `done/` eller `delete/`,
+  eller behåll den.
 - Kommer ihåg var du var. Svenska eller engelska efter systemets språk.
 
 ### Tre visningslägen
@@ -71,6 +74,38 @@ toppfältet):
   ett album byter mappen namn också.
 
 ![Albumläget](docs/screenshots/album-sv.jpg)
+
+### Filmläget
+
+Mobilen fylls med korta videoklipp. Tryck `V` (eller **🎬 Film** i toppfältet)
+för att gå igenom videorna i mappen. Bilderna visas inte i det här läget, och
+videorna visas inte i bildlägena.
+
+- Videorna kommer en i taget i **inspelningsordning**, så att klipp från flera
+  mobiler hamnar rätt. iPhones Live Photo-klipp (en kort `.MOV` bredvid en bild
+  med samma namn) döljs (kan ändras under ⚙).
+- Under spelaren finns en **filmremsa**: klicka eller dra i den för att hoppa
+  var som helst i videon. `Mellanslag` spelar och pausar, `←`/`→` hoppar en
+  sekund (`Shift`: en bildruta), `J` går 5 s bakåt, `L` spelar snabbare (1×,
+  1,5×, 2×) och `M` stänger av ljudet.
+- `↓` går till nästa video och frågar först vart den nuvarande ska:
+  **`F` Färdig** (till `done/`), **`D` Delete** (till `delete/`) eller
+  **`B` Behåll** (den ligger kvar i mappen). Kryssa i "Fråga inte igen" för att
+  alltid göra likadant. `F` och `D` fungerar också direkt, utan fråga. `Ctrl+Z`
+  flyttar tillbaka.
+- `G` visar alla videor i ett rutnät. För musen över en video för att skumma
+  igenom den.
+- iPhones HDR-videor visas med rätt färger, och stående videor står upp.
+
+Filmläget behöver det fria programmet [ffmpeg](https://ffmpeg.org). Finns det
+inte erbjuder epo sig att ladda ner det (~70–100 MB) till sin egen datamapp
+första gången du öppnar filmläget. Inget annat på datorn ändras.
+
+![Filmläget](docs/screenshots/film-sv.jpg)
+
+*Nästa steg:* plocka klipp ur videorna till en eller flera storyboards och
+exportera dem i bakgrunden som färdiga MP4-filmer med mjuka övergångar, datum
+och titlar.
 
 ## Installation
 
@@ -118,6 +153,8 @@ Programmet kräver glibc 2.35 eller nyare (Ubuntu 22.04, Debian 12, Fedora 36 el
 cargo run --release -- /sökväg/till/bilder     # eller starta utan argument och välj mapp
 ```
 
+På Linux behöver ljudutgången ALSA-filerna: `sudo apt install libasound2-dev`.
+
 Testbilder och prestandamätning:
 
 ```sh
@@ -140,6 +177,7 @@ cargo run --release -- --bench /tmp/testbilder
 | `G` | Rutnät: klick markerar/avmarkerar, Shift-klick markerar ett intervall, `Space`, `Ctrl+A`, sedan `S`/`D`/`1–9` eller knapparna; `+`/`-` eller Ctrl+scroll ändrar storleken |
 | `I` / `T` | Visa/dölj EXIF-info / hörnminiatyrer |
 | `K` | Albumläge på/av: `→` kopierar till valt album, `0`–`9` byter album, `←` gör ingenting |
+| `V` | Filmläge på/av: `Mellanslag`/`K` spela/paus, `←` `→` spola (`Shift`: en bildruta), `J`/`L` 5 s bakåt/snabbare, `↓` `↑` nästa/föregående video, `F`/`D` till `done/`/`delete/`, `M` ljud av, `G` rutnät |
 | `F11` / ⛶ | Helskärm utan toppfält (`Esc` lämnar) |
 | `F12` / `H` | Prestanda-overlay / hjälp |
 
@@ -178,4 +216,6 @@ molnklienten.
 
 Inställningar och sessioner (ångra-logg och position) sparas i OS:ets konfig- och
 datakatalog (`~/.config/epo_rust`, `~/.local/share/epo_rust` på Linux). Inget
-skrivs till bildmappen utom undermapparna.
+skrivs till bildmappen utom undermapparna. Nedladdad ffmpeg hamnar i
+datakatalogen och filmremsorna cachas i OS:ets cachekatalog (`~/.cache/epo_rust`
+på Linux).

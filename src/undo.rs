@@ -117,13 +117,24 @@ impl History {
     }
 
     /// Senaste fil som flyttades in i `dir` och som fortfarande ligger kvar där.
+    #[cfg(test)]
     pub fn last_into(&self, root: &Path, dir: &Path) -> Option<PathBuf> {
+        self.last_into_where(root, dir, |_| true)
+    }
+
+    /// Som `last_into`, men bara filer som `keep` godkänner (t.ex. bara bilder).
+    pub fn last_into_where(
+        &self,
+        root: &Path,
+        dir: &Path,
+        keep: impl Fn(&Path) -> bool,
+    ) -> Option<PathBuf> {
         let rel = dir.strip_prefix(root).ok()?;
         self.actions
             .iter()
             .rev()
             .flat_map(|a| a.moves.iter().rev())
-            .filter(|m| m.to.parent() == Some(rel))
+            .filter(|m| m.to.parent() == Some(rel) && keep(&m.to))
             .map(|m| root.join(&m.to))
             .find(|p| p.exists())
     }

@@ -4,6 +4,7 @@
 //!   epo_rust [MAPP]                     starta (valfritt direkt i en mapp)
 //!   epo_rust --gen-test-images MAPP N   skapa N testbilder (4000×3000 JPEG)
 //!   epo_rust --bench MAPP               mät avkodningstid för bilderna i MAPP
+//!   epo_rust --probe MAPP               visa metadata för videorna i MAPP
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -12,12 +13,14 @@ mod i18n;
 mod app;
 mod cloud;
 mod config;
+mod film;
 mod library;
 mod loader;
 mod meta;
 mod stats;
 mod ui;
 mod undo;
+mod video;
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -31,12 +34,20 @@ fn main() -> eframe::Result {
             gen_test_images(&dir, n);
             return Ok(());
         }
+        Some("--playtest") => {
+            playtest(&PathBuf::from(args.get(1).expect("ange en video")));
+            return Ok(());
+        }
+        Some("--probe") => {
+            probe(&PathBuf::from(args.get(1).expect("ange en mapp")));
+            return Ok(());
+        }
         Some("--bench") => {
             bench(&PathBuf::from(args.get(1).expect("ange en mapp")));
             return Ok(());
         }
         Some("--help" | "-h") => {
-            println!("epo_rust [MAPP] | --gen-test-images MAPP N | --bench MAPP");
+            println!("epo_rust [MAPP] | --gen-test-images MAPP N | --bench MAPP | --probe MAPP");
             return Ok(());
         }
         _ => {}
@@ -135,7 +146,8 @@ fn hsv(h: f32, s: f32, v: f32) -> (u8, u8, u8) {
 }
 
 fn bench(dir: &std::path::Path) {
-    let lib = library::Library::open(dir).expect("kunde inte öppna mappen");
+    let lib = library::Library::open(dir, library::Media::Images, None, false)
+        .expect("kunde inte öppna mappen");
     let files: Vec<_> = lib.files.iter().take(100).collect();
     println!("{} bilder, en tråd:", files.len());
     for (name, kind, target) in [
@@ -162,4 +174,135 @@ fn bench(dir: &std::path::Path) {
             times.last().unwrap_or(&0.0)
         );
     }
+}
+
+fn probe(dir: &std::path::Path) {
+    let ffmpeg = video::locate();
+    println!("ffmpeg: {ffmpeg:?}");
+    let mut names: Vec<_> = std::fs::read_dir(dir)
+        .expect("kan inte läsa mappen")
+        .filter_map(Result::ok)
+        .map(|d| d.path())
+        .filter(|p| library::is_video(p))
+        .collect();
+    names.sort();
+    for p in names {
+        let t = std::time::Instant::now();
+        let bmff = video::meta::read_bmff(&p).is_some();
+        let info = video::meta::read(&p, ffmpeg.as_deref());
+        println!(
+            "{:<28} {:>5.1} ms {} {:?}",
+            p.file_name().unwrap().to_string_lossy(),
+            t.elapsed().as_secs_f64() * 1000.0,
+            if bmff { "bmff  " } else { "ffmpeg" },
+            info
+        );
+        if let (Some(ff), Some(i)) = (&ffmpeg, &info) {
+            let t = std::time::Instant::now();
+            match video::thumbs::make(ff, &p, i.duration) {
+                Ok(s) => {
+                    println!(
+                        "    remsa: {} bilder på {:.0} ms, tider {:?}",
+                        s.times.len(),
+                        t.elapsed().as_secs_f64() * 1000.0,
+                        s.times
+                            .iter()
+                            .map(|t| (t * 10.0).round() / 10.0)
+                            .collect::<Vec<_>>()
+                    );
+                    if let Some(out) = std::env::var_os("EPO_STRIP_OUT") {
+                        let [w, h] = s.image.resolution();
+                        let rgba: Vec<u8> =
+                            s.image.pixels().iter().flat_map(|c| c.to_array()).collect();
+                        let _ =
+                            image::RgbaImage::from_raw(w as u32, h as u32, rgba)
+                                .unwrap()
+                                .save(std::path::Path::new(&out).join(format!(
+                                    "{}.png",
+                                    p.file_name().unwrap().to_string_lossy()
+                                )));
+                    }
+                }
+                Err(e) => println!("    remsa: FEL {e}"),
+            }
+        }
+    }
+}
+
+/// Spela en video utan fönster och mät: bilder/s, klocka och spolningstid.
+fn playtest(path: &std::path::Path) {
+    use std::time::{Duration, Instant};
+    let ff = video::locate().expect("ffmpeg saknas");
+    let info = video::meta::read(path, Some(&ff)).expect("kunde inte läsa videon");
+    println!("ljudkort: {}", video::player::audio_available());
+    let t0 = Instant::now();
+    let mut p = video::player::Player::new(&ff, path, info, [1280, 720], 0.0);
+    let first = loop {
+        if let Some(f) = p.poll() {
+            break f;
+        }
+        if let Some(e) = &p.error {
+            println!("fel: {e}");
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    println!(
+        "första bild {:?} efter {:.0} ms, storlek {:?}",
+        first.time,
+        t0.elapsed().as_secs_f64() * 1000.0,
+        first.size
+    );
+    p.activate();
+    p.set_playing(true);
+    let t1 = Instant::now();
+    let mut n = 0;
+    let mut lag: f64 = 0.0;
+    while t1.elapsed() < Duration::from_secs(2) {
+        if let Some(f) = p.poll() {
+            n += 1;
+            lag = lag.max((p.time() - f.time).abs());
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    println!(
+        "2 s uppspelning: {n} bilder, klocka {:.2} s, största avvikelse {:.0} ms",
+        p.time(),
+        lag * 1000.0
+    );
+    for target in [5.0, 1.0, p.duration() - 1.0] {
+        let t = Instant::now();
+        p.seek(target);
+        let f = loop {
+            if let Some(f) = p.poll() {
+                break f;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        println!(
+            "spola till {target:.1}: bild {:.2} efter {:.0} ms",
+            f.time,
+            t.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+    p.set_speed(2.0);
+    let t2 = Instant::now();
+    let start = p.time();
+    while t2.elapsed() < Duration::from_millis(600) {
+        p.poll();
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    println!(
+        "2×: {:.2} s video på 0,6 s, spelar: {}",
+        p.time() - start,
+        p.is_playing()
+    );
+    std::thread::sleep(Duration::from_millis(800));
+    p.poll();
+    println!(
+        "efter slutet: tid {:.2} / {:.2}, spelar: {}",
+        p.time(),
+        p.duration(),
+        p.is_playing()
+    );
 }

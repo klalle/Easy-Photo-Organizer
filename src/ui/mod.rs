@@ -2,6 +2,7 @@
 
 pub mod album;
 pub mod compare;
+pub mod film;
 pub mod grid;
 pub mod info;
 pub mod single;
@@ -14,6 +15,7 @@ use eframe::egui::{
 };
 
 use crate::app::{Dest, EpoApp, GOLD, Mode, Pick, RED, View};
+use crate::config::Work;
 use crate::stats::fmt_duration;
 
 pub const BAR_BG: Color32 = Color32::from_rgb(14, 14, 14);
@@ -49,6 +51,9 @@ impl eframe::App for EpoApp {
         egui::CentralPanel::no_frame().show(ui, |ui| {
             if self.lib.is_none() {
                 return welcome(self, ui);
+            }
+            if self.film_mode() {
+                return film::show(self, ui);
             }
             match self.mode {
                 Mode::Single => single::show(self, ui),
@@ -138,15 +143,20 @@ fn handle_keys(app: &mut EpoApp, ctx: &egui::Context) {
                 toggle_fullscreen(app, ctx);
                 continue;
             }
-            Key::Escape if app.fullscreen && app.mode == Mode::Single && app.view.zoom <= 1.0 => {
+            Key::Escape
+                if app.fullscreen
+                    && app.mode == Mode::Single
+                    && app.view.zoom <= 1.0
+                    && app.film.prompt.is_none() =>
+            {
                 toggle_fullscreen(app, ctx);
                 continue;
             }
-            Key::I => {
+            Key::I if !app.film_mode() => {
                 app.cfg.show_info = !app.cfg.show_info;
                 continue;
             }
-            Key::T => {
+            Key::T if !app.film_mode() => {
                 app.cfg.show_corners = !app.cfg.show_corners;
                 continue;
             }
@@ -154,13 +164,31 @@ fn handle_keys(app: &mut EpoApp, ctx: &egui::Context) {
                 app.undo();
                 continue;
             }
-            Key::K if !repeat && app.lib.is_some() => {
-                app.set_album_mode(!app.album.enabled);
+            Key::K if !repeat && app.lib.is_some() && !app.film_mode() => {
+                let w = if app.album_mode() {
+                    Work::Sort
+                } else {
+                    Work::Album
+                };
+                app.set_work(w, ctx);
+                continue;
+            }
+            Key::V if !repeat && app.lib.is_some() => {
+                let w = if app.film_mode() {
+                    Work::Sort
+                } else {
+                    Work::Film
+                };
+                app.set_work(w, ctx);
                 continue;
             }
             _ => {}
         }
         if app.lib.is_none() {
+            continue;
+        }
+        if app.film_mode() {
+            film::keys(app, ctx, key, m, repeat);
             continue;
         }
         match app.mode {
@@ -188,7 +216,7 @@ fn single_keys(app: &mut EpoApp, key: Key, _m: Modifiers, repeat: bool) {
     if nav_keys(app, key) {
         return;
     }
-    if app.album.enabled {
+    if app.album_mode() {
         return album_keys(app, key, repeat);
     }
     // Sortering reagerar aldrig på upprepning: att hålla in en tangent ska inte
@@ -316,7 +344,7 @@ fn grid_keys(app: &mut EpoApp, key: Key, m: Modifiers, repeat: bool) {
     if repeat {
         return;
     }
-    if app.album.enabled
+    if app.album_mode()
         && let Some(i) = album_digit(key)
     {
         return app.select_album(i);
@@ -480,7 +508,9 @@ fn top_bar(app: &mut EpoApp, ui: &mut egui::Ui) {
                 }
                 if app.lib.is_some() {
                     ui.separator();
-                    if app.album.enabled {
+                    if app.film_mode() {
+                        film::progress(app, ui);
+                    } else if app.album_mode() {
                         album_progress(app, ui);
                     } else {
                         progress(app, ui);
@@ -516,7 +546,7 @@ fn top_bar(app: &mut EpoApp, ui: &mut egui::Ui) {
                             Mode::Grid,
                             tr!("⊞ Rutnät (G)", "⊞ Grid (G)"),
                         );
-                        if !app.album.enabled {
+                        if app.work == Work::Sort {
                             ui.selectable_value(
                                 &mut mode,
                                 Mode::Compare,
@@ -536,20 +566,33 @@ fn top_bar(app: &mut EpoApp, ui: &mut egui::Ui) {
                             }
                         }
                         ui.separator();
-                        // Arbetsläge: sortera (flytta) eller album (kopiera).
-                        let mut album = app.album.enabled;
-                        ui.selectable_value(&mut album, true, tr!("📚 Album (K)", "📚 Album (K)"))
-                            .on_hover_text(tr!(
-                                "Kopiera bilder till album (undermappar) utan att flytta originalen",
-                                "Copy images into albums (subfolders) without moving the originals"
-                            ));
-                        ui.selectable_value(&mut album, false, tr!("🖼 Sortera", "🖼 Sort"))
+                        // Arbetsläge: sortera (flytta), album (kopiera) eller film (video).
+                        let mut work = app.work;
+                        ui.selectable_value(
+                            &mut work,
+                            Work::Film,
+                            tr!("🎬 Film (V)", "🎬 Film (V)"),
+                        )
+                        .on_hover_text(tr!(
+                            "Gå igenom videorna och klipp ihop filmer",
+                            "Go through the videos and cut them into films"
+                        ));
+                        ui.selectable_value(
+                            &mut work,
+                            Work::Album,
+                            tr!("📚 Album (K)", "📚 Album (K)"),
+                        )
+                        .on_hover_text(tr!(
+                            "Kopiera bilder till album (undermappar) utan att flytta originalen",
+                            "Copy images into albums (subfolders) without moving the originals"
+                        ));
+                        ui.selectable_value(&mut work, Work::Sort, tr!("🖼 Sortera", "🖼 Sort"))
                             .on_hover_text(tr!(
                                 "Flytta bilder till save/ och delete/",
                                 "Move images into save/ and delete/"
                             ));
-                        if album != app.album.enabled {
-                            app.set_album_mode(album);
+                        if work != app.work {
+                            app.set_work(work, &ctx);
                         }
                     }
                 });
@@ -795,6 +838,38 @@ const SHORTCUTS: &[(&str, &str, &str)] = &[
         "  Ångra kopieringen (kopian tas bort)",
         "  Undo the copy (the copy is removed)",
     ),
+    (
+        "V",
+        "Filmläge på/av (gå igenom videorna i mappen)",
+        "Film mode on/off (go through the videos in the folder)",
+    ),
+    ("  Mellanslag / K", "  Spela / paus", "  Play / pause"),
+    (
+        "  ⬅ / ➡, Shift",
+        "  Spola 1 s (med Shift: en bildruta)",
+        "  Seek 1 s (with Shift: one frame)",
+    ),
+    (
+        "  J  /  L",
+        "  5 s bakåt / snabbare (1×, 1,5×, 2×)",
+        "  Back 5 s / faster (1×, 1.5×, 2×)",
+    ),
+    (
+        "  ⬆ / ⬇",
+        "  Föregående / nästa video (frågar vart den ska)",
+        "  Previous / next video (asks where it goes)",
+    ),
+    (
+        "  F  /  D",
+        "  Flytta till done/ / delete/ och gå vidare",
+        "  Move to done/ / delete/ and go on",
+    ),
+    ("  M", "  Ljud av/på", "  Sound off/on"),
+    (
+        "  G",
+        "  Rutnät: alla videor, hovra för att skumma",
+        "  Grid: all videos, hover to skim",
+    ),
     ("I", "Visa/dölj EXIF-info", "Show/hide EXIF info"),
     (
         "T",
@@ -826,6 +901,10 @@ perfekt för serietagningar: välj den bästa, den andra hamnar i delete/.
 plocka ihop bilder till fotoalbum eller projekt. ➡ kopierar bilden till det \
 valda albumet (en undermapp), originalet ligger kvar och inget raderas. \
 0–9 byter mellan upp till tio album.
+• Filmläget (V) går igenom mappens videor på samma sätt, en i taget i \
+inspelningsordning, med spelare och filmremsa. När du går vidare väljer du om \
+videon ska till done/, delete/ eller ligga kvar. Kräver ffmpeg, som epo kan \
+ladda ner åt dig.
 • Bilderna förladdas och avkodas i skärmupplösning för att bläddringen ska gå \
 omedelbart. Full upplösning laddas bara när du zoomar in.
 • Molnmappar (Dropbox, Google Drive, iCloud) fungerar: filer som bara finns \
@@ -847,6 +926,10 @@ perfect for bursts: pick the best, the other goes to delete/.
 images into photo albums or projects. ➡ copies the image into the chosen \
 album (a subfolder), the original stays and nothing is deleted. 0–9 switch \
 between up to ten albums.
+• Film mode (V) goes through the folder's videos the same way, one at a time \
+in recording order, with a player and a filmstrip. When you move on you choose \
+whether the video goes to done/, delete/ or stays. Needs ffmpeg, which epo can \
+download for you.
 • Images are preloaded and decoded at screen resolution so browsing is \
 instant. Full resolution is only loaded when you zoom in.
 • Cloud folders (Dropbox, Google Drive, iCloud) work: cloud-only files are fetched ahead of time.";
@@ -992,6 +1075,53 @@ fn windows(app: &mut EpoApp, ctx: &egui::Context) {
                     tr!("Visa EXIF-info (I)", "Show EXIF info (I)"),
                 )
                 .changed();
+            ui.separator();
+            ui.label(RichText::new(tr!("Filmläget", "Film mode")).strong());
+            changed |= ui
+                .checkbox(
+                    &mut app.cfg.video_autoplay,
+                    tr!("Spela upp videon direkt", "Start playing right away"),
+                )
+                .changed();
+            if ui
+                .checkbox(
+                    &mut app.cfg.show_live_photos,
+                    tr!(
+                        "Visa Live Photo-klipp (korta .MOV bredvid en bild)",
+                        "Show Live Photo clips (short .MOV next to an image)"
+                    ),
+                )
+                .changed()
+            {
+                changed = true;
+                if app.film_mode() {
+                    app.reload(ctx);
+                }
+            }
+            ui.horizontal(|ui| {
+                ui.label(tr!(
+                    "När man går till nästa video:",
+                    "When going to the next video:"
+                ));
+                let text = |l: Option<crate::config::Leave>| match l {
+                    None => tr!("Fråga", "Ask"),
+                    Some(crate::config::Leave::Done) => tr!("Flytta till done/", "Move to done/"),
+                    Some(crate::config::Leave::Delete) => {
+                        tr!("Flytta till delete/", "Move to delete/")
+                    }
+                    Some(crate::config::Leave::Keep) => tr!("Behåll", "Keep"),
+                };
+                let before = app.cfg.video_leave;
+                egui::ComboBox::from_id_salt("leave")
+                    .selected_text(text(app.cfg.video_leave))
+                    .show_ui(ui, |ui| {
+                        use crate::config::Leave::*;
+                        for l in [None, Some(Done), Some(Delete), Some(Keep)] {
+                            ui.selectable_value(&mut app.cfg.video_leave, l, text(l));
+                        }
+                    });
+                changed |= app.cfg.video_leave != before;
+            });
             ui.separator();
             let t = app.loader.threads;
             ui.label(

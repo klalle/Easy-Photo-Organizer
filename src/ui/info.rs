@@ -16,7 +16,7 @@ pub fn show(app: &EpoApp, painter: &egui::Painter, area: Rect) {
     let Some(e) = app.current() else { return };
     let mut rows: Vec<(&str, String)> = Vec::new();
     // I albumläget står albumens antal i listan till vänster i stället.
-    if !app.album.enabled {
+    if !app.album_mode() {
         rows.push(("Save", app.save_count.to_string()));
         rows.push(("Delete", app.delete_count.to_string()));
         rows.push(("", String::new()));
